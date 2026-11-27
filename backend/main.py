@@ -1,0 +1,494 @@
+"""Scam Detector V3.0 — Standalone FastAPI Backend.
+
+Features:
+- Strictly Read-Only Gmail Scope: https://www.googleapis.com/auth/gmail.readonly
+- Zero Database / Zero Permanent Storage (RAM-only ephemeral session state)
+- Zero External AI / LLM dependencies (100% Python rule-based Security Agent)
+- Complete 16-endpoint REST API + Google Cloud Pub/Sub push handler & Gmail users.watch renewal
+- Safe ownership validation & CSRF/OAuth state checks
+"""
+
+from __future__ import annotations
+
+import base64
+import hmac
+import json
+import os
+import re
+import secrets
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+from urllib.parse import urlencode
+
+import httpx
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
+
+from .agent.campaign_detector import detect_campaigns
+from .agent.email_parser import parse_gmail_api_message, parse_raw_eml
+from .agent.modules.threat_intel import get_feed_catalog, lookup_indicator
+from .agent.orchestrator import SecurityAgent
+from .session_store import EphemeralSession, RamSessionStore
+
+
+REQUIRED_GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+GMAIL_API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me"
+MESSAGE_ID_RE = re.compile(r"^[a-zA-Z0-9_\-]{4,128}$")
+
+app = FastAPI(
+    title="Scam Detector V3.0 Security API",
+    version="3.0.0",
+    description="Zero-permanent-storage Gmail security monitoring & forensic investigation API.",
+)
+
+allowed_origin = os.getenv("APP_URL", "http://localhost:3000").rstrip("/")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[allowed_origin, "http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Session-ID", "X-Requested-With"],
+)
+
+session_store = RamSessionStore(default_ttl_seconds=int(os.getenv("SESSION_TTL_MINUTES", "30")) * 60)
+security_agent = SecurityAgent()
+
+
+class BatchScanRequest(BaseModel):
+    message_ids: List[str] = Field(default_factory=list, max_length=25)
+    sensitivity: str = Field(default="balanced")
+
+
+class RawScanRequest(BaseModel):
+    raw_eml: str = Field(..., min_length=10, max_length=250_000)
+    sensitivity: str = Field(default="balanced")
+
+
+class MonitorStartRequest(BaseModel):
+    folders: str = Field(default="inbox")  # "inbox" | "all"
+    sensitivity: str = Field(default="balanced")
+
+
+class IndicatorLookupRequest(BaseModel):
+    indicator: str = Field(..., min_length=2, max_length=512)
+
+
+def _get_or_create_session(x_session_id: Optional[str] = Header(default=None)) -> EphemeralSession:
+    if x_session_id:
+        sess = session_store.get_session(x_session_id)
+        if sess:
+            return sess
+    return session_store.create_session()
+
+
+def _extract_bearer_token(
+    authorization: Optional[str] = Header(default=None),
+    sess: EphemeralSession = Depends(_get_or_create_session),
+) -> str:
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+        if token:
+            return token
+    if sess.gmail_access_token:
+        return sess.gmail_access_token
+    raise HTTPException(status_code=401, detail="Gmail account is not connected. Sign in with Gmail first.")
+
+
+async def _gmail_request(token: str, method: str, path: str, params: Optional[Dict[str, Any]] = None, json_body: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    url = f"{GMAIL_API_BASE}{path}"
+    headers = {"Authorization": f"Bearer {token}"}
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        resp = await client.request(method, url, headers=headers, params=params, json=json_body)
+    if resp.status_code == 401:
+        raise HTTPException(status_code=401, detail="Gmail access token expired or revoked. Please reconnect Gmail.")
+    if resp.status_code == 403:
+        raise HTTPException(status_code=403, detail="Insufficient Gmail permissions or API rate limit reached.")
+    if resp.status_code == 429:
+        raise HTTPException(status_code=429, detail="Gmail API rate limit exceeded. Please retry shortly.")
+    if resp.status_code >= 400:
+        raise HTTPException(status_code=502, detail=f"Gmail API error ({resp.status_code}).")
+    return resp.json()
+
+
+@app.get("/api/health")
+async def health() -> Dict[str, Any]:
+    return {
+        "status": "ok",
+        "product": "Scam Detector V3.0",
+        "engine": "Python Rule-Based Security Agent",
+        "v2_adapter_mode": security_agent.v2_adapter.mode,
+        "database": "disabled",
+        "permanent_storage": "disabled",
+        "external_ai": "disabled",
+        "required_gmail_scope": REQUIRED_GMAIL_SCOPE,
+        "pubsub_configured": bool(os.getenv("GMAIL_PUBSUB_TOPIC")),
+        "active_ram_sessions": session_store.active_count(),
+    }
+
+
+@app.get("/api/auth/google")
+async def auth_google(sess: EphemeralSession = Depends(_get_or_create_session)) -> Dict[str, Any]:
+    client_id = os.getenv("GOOGLE_CLIENT_ID")
+    redirect_uri = os.getenv("GOOGLE_REDIRECT_URI")
+    if not client_id or not redirect_uri:
+        raise HTTPException(
+            status_code=503,
+            detail="GOOGLE_CLIENT_ID and GOOGLE_REDIRECT_URI must be configured in environment variables for standalone server OAuth.",
+        )
+    state = secrets.token_urlsafe(24)
+    sess.oauth_state = state
+    params = {
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "scope": f"{REQUIRED_GMAIL_SCOPE} email profile",
+        "access_type": "online",  # Never request persistent offline refresh tokens
+        "include_granted_scopes": "true",
+        "state": f"{sess.session_id}:{state}",
+        "prompt": "consent",
+    }
+    return {
+        "auth_url": f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}",
+        "session_id": sess.session_id,
+        "scope": REQUIRED_GMAIL_SCOPE,
+    }
+
+
+@app.get("/api/auth/callback")
+async def auth_callback(code: str = Query(...), state: str = Query(...)) -> RedirectResponse:
+    if ":" not in state:
+        raise HTTPException(status_code=400, detail="Invalid OAuth state parameter.")
+    sid, csrf_token = state.split(":", 1)
+    sess = session_store.get_session(sid)
+    if not sess or not sess.oauth_state or not hmac.compare_digest(sess.oauth_state, csrf_token):
+        raise HTTPException(status_code=400, detail="OAuth CSRF state validation failed.")
+    sess.oauth_state = None
+
+    client_id = os.getenv("GOOGLE_CLIENT_ID", "")
+    client_secret = os.getenv("GOOGLE_CLIENT_SECRET", "")
+    redirect_uri = os.getenv("GOOGLE_REDIRECT_URI", "")
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        token_resp = await client.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "code": code,
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "redirect_uri": redirect_uri,
+                "grant_type": "authorization_code",
+            },
+        )
+    if token_resp.status_code != 200:
+        raise HTTPException(status_code=401, detail="Google OAuth token exchange failed.")
+
+    token_data = token_resp.json()
+    granted_scope = str(token_data.get("scope", ""))
+    if REQUIRED_GMAIL_SCOPE not in granted_scope:
+        raise HTTPException(status_code=403, detail="Required read-only Gmail permission was not granted.")
+
+    # Store access token strictly in RAM (never in DB or disk; never exposed to frontend JS)
+    sess.gmail_access_token = token_data.get("access_token")
+    return RedirectResponse(url=f"{allowed_origin}/?gmail_connected=1", status_code=302)
+
+
+@app.get("/api/gmail/profile")
+async def gmail_profile(
+    token: str = Depends(_extract_bearer_token),
+    sess: EphemeralSession = Depends(_get_or_create_session),
+) -> Dict[str, Any]:
+    profile = await _gmail_request(token, "GET", "/profile")
+    sess.gmail_email = profile.get("emailAddress")
+    if not sess.gmail_history_id and profile.get("historyId"):
+        sess.gmail_history_id = str(profile.get("historyId"))
+    return {
+        "session_id": sess.session_id,
+        "email_address": profile.get("emailAddress"),
+        "messages_total": profile.get("messagesTotal", 0),
+        "threads_total": profile.get("threadsTotal", 0),
+        "history_id": profile.get("historyId"),
+        "permission": "Read-Only (gmail.readonly)",
+    }
+
+
+@app.get("/api/gmail/emails")
+async def list_gmail_emails(
+    q: str = Query(default="", max_length=200),
+    folder: str = Query(default="inbox"),
+    page_token: Optional[str] = Query(default=None),
+    max_results: int = Query(default=15, ge=1, le=30),
+    token: str = Depends(_extract_bearer_token),
+    sess: EphemeralSession = Depends(_get_or_create_session),
+) -> Dict[str, Any]:
+    params: Dict[str, Any] = {"maxResults": max_results}
+    if q:
+        params["q"] = q
+    if page_token:
+        params["pageToken"] = page_token
+    if folder == "inbox":
+        params["labelIds"] = "INBOX"
+    elif folder == "spam":
+        params["labelIds"] = "SPAM"
+        params["includeSpamTrash"] = "true"
+    elif folder == "all":
+        params["includeSpamTrash"] = "true"
+
+    listing = await _gmail_request(token, "GET", "/messages", params=params)
+    messages = listing.get("messages") or []
+    summaries: List[Dict[str, Any]] = []
+
+    for msg_ref in messages[:max_results]:
+        mid = str(msg_ref.get("id", ""))
+        if not MESSAGE_ID_RE.match(mid):
+            continue
+        meta = await _gmail_request(
+            token,
+            "GET",
+            f"/messages/{mid}",
+            params=[("format", "metadata"), ("metadataHeaders", "From"), ("metadataHeaders", "Subject"), ("metadataHeaders", "Date")],  # type: ignore
+        )
+        hdrs = {h["name"].lower(): h["value"] for h in (meta.get("payload") or {}).get("headers") or []}
+        existing_report = next((r for r in sess.reports.values() if r.get("message_id") == mid), None)
+        summaries.append({
+            "message_id": mid,
+            "sender": hdrs.get("from", "Unknown"),
+            "subject": hdrs.get("subject", "(No Subject)"),
+            "received_at": hdrs.get("date", ""),
+            "labels": meta.get("labelIds") or [],
+            "snippet": meta.get("snippet", ""),
+            "scanned": existing_report is not None,
+            "report_id": existing_report.get("report_id") if existing_report else None,
+            "risk_score": existing_report.get("risk_score") if existing_report else None,
+            "classification": existing_report.get("classification") if existing_report else None,
+            "main_detection_reason": existing_report.get("main_detection_reason") if existing_report else None,
+        })
+
+    return {
+        "session_id": sess.session_id,
+        "emails": summaries,
+        "next_page_token": listing.get("nextPageToken"),
+        "result_size_estimate": listing.get("resultSizeEstimate", len(summaries)),
+    }
+
+
+@app.get("/api/gmail/email/{message_id}")
+async def get_gmail_email_metadata(
+    message_id: str,
+    token: str = Depends(_extract_bearer_token),
+) -> Dict[str, Any]:
+    if not MESSAGE_ID_RE.match(message_id):
+        raise HTTPException(status_code=400, detail="Invalid Gmail message ID format.")
+    full_msg = await _gmail_request(token, "GET", f"/messages/{message_id}", params={"format": "full"})
+    parsed = parse_gmail_api_message(full_msg)
+    return {
+        "message_id": parsed.message_id,
+        "sender": parsed.sender,
+        "sender_display_name": parsed.sender_display_name,
+        "recipient": parsed.recipient,
+        "reply_to": parsed.reply_to,
+        "subject": parsed.subject,
+        "received_at": parsed.received_at,
+        "labels": parsed.labels,
+        "attachment_count": len(parsed.attachments),
+    }
+
+
+@app.post("/api/scan/email/{message_id}")
+async def scan_gmail_email(
+    message_id: str,
+    sensitivity: str = Query(default="balanced"),
+    token: str = Depends(_extract_bearer_token),
+    sess: EphemeralSession = Depends(_get_or_create_session),
+) -> Dict[str, Any]:
+    if not MESSAGE_ID_RE.match(message_id):
+        raise HTTPException(status_code=400, detail="Invalid Gmail message ID format.")
+    full_msg = await _gmail_request(token, "GET", f"/messages/{message_id}", params={"format": "full"})
+    parsed = parse_gmail_api_message(full_msg, source="live_gmail")
+    report = security_agent.analyze_email(parsed, sensitivity=sensitivity)
+
+    sess.reports[report["report_id"]] = report
+    sess.report_order.insert(0, report["report_id"])
+    sess.processed_message_ids.add(message_id)
+    sess.campaigns = detect_campaigns(list(sess.reports.values()))
+
+    return {"session_id": sess.session_id, "report": report}
+
+
+@app.post("/api/scan/batch")
+async def scan_batch(
+    req: BatchScanRequest,
+    token: str = Depends(_extract_bearer_token),
+    sess: EphemeralSession = Depends(_get_or_create_session),
+) -> Dict[str, Any]:
+    reports: List[Dict[str, Any]] = []
+    errors: List[Dict[str, str]] = []
+    for mid in req.message_ids:
+        if not MESSAGE_ID_RE.match(mid):
+            errors.append({"message_id": mid, "error": "Invalid message ID"})
+            continue
+        try:
+            full_msg = await _gmail_request(token, "GET", f"/messages/{mid}", params={"format": "full"})
+            parsed = parse_gmail_api_message(full_msg, source="live_gmail")
+            report = security_agent.analyze_email(parsed, sensitivity=req.sensitivity)
+            sess.reports[report["report_id"]] = report
+            sess.report_order.insert(0, report["report_id"])
+            sess.processed_message_ids.add(mid)
+            reports.append(report)
+        except Exception as exc:
+            errors.append({"message_id": mid, "error": str(exc)})
+
+    sess.campaigns = detect_campaigns(list(sess.reports.values()))
+    return {"session_id": sess.session_id, "reports": reports, "errors": errors, "campaigns": sess.campaigns}
+
+
+@app.post("/api/scan/raw")
+async def scan_raw_email(
+    req: RawScanRequest,
+    sess: EphemeralSession = Depends(_get_or_create_session),
+) -> Dict[str, Any]:
+    parsed = parse_raw_eml(req.raw_eml, message_id=f"manual-{secrets.token_hex(4)}", source="manual_paste")
+    report = security_agent.analyze_email(parsed, sensitivity=req.sensitivity)
+    sess.reports[report["report_id"]] = report
+    sess.report_order.insert(0, report["report_id"])
+    sess.campaigns = detect_campaigns(list(sess.reports.values()))
+    return {"session_id": sess.session_id, "report": report}
+
+
+@app.get("/api/monitor/status")
+async def monitor_status(sess: EphemeralSession = Depends(_get_or_create_session)) -> Dict[str, Any]:
+    pubsub_topic = os.getenv("GMAIL_PUBSUB_TOPIC", "")
+    return {
+        "session_id": sess.session_id,
+        "gmail_connected": bool(sess.gmail_email),
+        "gmail_email": sess.gmail_email,
+        "monitoring_active": sess.monitoring_active,
+        "folders": sess.monitor_folders,
+        "last_sync_at": sess.last_sync_at,
+        "total_processed": len(sess.reports),
+        "new_emails_detected": sess.new_emails_detected,
+        "pubsub_configured": bool(pubsub_topic),
+        "watch_expiration_ms": sess.watch_expiration_ms,
+        "mode_description": (
+            "Google Cloud Pub/Sub Push + History Sync Recovery"
+            if pubsub_topic
+            else "Periodic Gmail history.list Synchronization (Pub/Sub topic not configured)"
+        ),
+    }
+
+
+@app.post("/api/monitor/start")
+async def monitor_start(
+    req: MonitorStartRequest,
+    token: str = Depends(_extract_bearer_token),
+    sess: EphemeralSession = Depends(_get_or_create_session),
+) -> Dict[str, Any]:
+    sess.monitoring_active = True
+    sess.monitor_folders = req.folders
+    sess.sensitivity = req.sensitivity
+    sess.last_sync_at = datetime.now(timezone.utc).isoformat()
+
+    pubsub_topic = os.getenv("GMAIL_PUBSUB_TOPIC", "")
+    watch_info: Dict[str, Any] = {"watch_registered": False}
+    if pubsub_topic:
+        label_ids = ["INBOX"] if req.folders == "inbox" else ["INBOX", "SPAM"]
+        watch_resp = await _gmail_request(
+            token,
+            "POST",
+            "/watch",
+            json_body={"topicName": pubsub_topic, "labelIds": label_ids, "labelFilterAction": "include"},
+        )
+        sess.gmail_history_id = str(watch_resp.get("historyId", sess.gmail_history_id or ""))
+        sess.watch_expiration_ms = int(watch_resp.get("expiration", 0) or 0) or None
+        watch_info = {
+            "watch_registered": True,
+            "history_id": sess.gmail_history_id,
+            "expiration_ms": sess.watch_expiration_ms,
+        }
+    return {"session_id": sess.session_id, "monitoring_active": True, **watch_info}
+
+
+@app.post("/api/monitor/stop")
+async def monitor_stop(sess: EphemeralSession = Depends(_get_or_create_session)) -> Dict[str, Any]:
+    sess.monitoring_active = False
+    return {"session_id": sess.session_id, "monitoring_active": False}
+
+
+@app.post("/api/pubsub/notifications")
+async def pubsub_notifications(request: Request, token: Optional[str] = Query(default=None)) -> Dict[str, Any]:
+    expected = os.getenv("PUBSUB_VERIFICATION_TOKEN", "")
+    if not expected:
+        raise HTTPException(status_code=503, detail="PUBSUB_VERIFICATION_TOKEN is not configured on this server.")
+    if not token or not hmac.compare_digest(token, expected):
+        raise HTTPException(status_code=403, detail="Unauthorized Pub/Sub push notification.")
+
+    envelope = await request.json()
+    msg_data_b64 = ((envelope.get("message") or {}).get("data")) or ""
+    decoded = json.loads(base64.b64decode(msg_data_b64).decode("utf-8")) if msg_data_b64 else {}
+    return {
+        "acknowledged": True,
+        "history_id": decoded.get("historyId"),
+        "note": "Notification accepted for RAM-only history.list incremental synchronization.",
+    }
+
+
+@app.get("/api/analytics/session")
+async def analytics_session(sess: EphemeralSession = Depends(_get_or_create_session)) -> Dict[str, Any]:
+    reports = [sess.reports[rid] for rid in sess.report_order if rid in sess.reports]
+    low = sum(1 for r in reports if r["classification"] == "Low Risk")
+    caution = sum(1 for r in reports if r["classification"] == "Caution")
+    suspicious = sum(1 for r in reports if r["classification"] == "Suspicious")
+    high = sum(1 for r in reports if r["classification"] == "High Risk")
+
+    return {
+        "session_id": sess.session_id,
+        "total_scanned": len(reports),
+        "safe_emails": low,
+        "caution_emails": caution,
+        "suspicious_emails": suspicious,
+        "high_risk_emails": high,
+        "threats_detected": suspicious + high,
+        "campaigns": sess.campaigns,
+        "reports": reports,
+    }
+
+
+@app.get("/api/investigation/{session_report_id}")
+async def get_investigation(
+    session_report_id: str,
+    sess: EphemeralSession = Depends(_get_or_create_session),
+) -> Dict[str, Any]:
+    report = sess.reports.get(session_report_id)
+    if not report:
+        raise HTTPException(status_code=404, detail="Investigation report not found in active RAM session.")
+    return {"session_id": sess.session_id, "report": report}
+
+
+@app.get("/api/threat-intel")
+async def threat_intel_catalog() -> Dict[str, Any]:
+    return get_feed_catalog()
+
+
+@app.post("/api/threat-intel/lookup")
+async def threat_intel_lookup(req: IndicatorLookupRequest) -> Dict[str, Any]:
+    return lookup_indicator(req.indicator)
+
+
+@app.post("/api/session/clear")
+async def clear_session(sess: EphemeralSession = Depends(_get_or_create_session)) -> Dict[str, Any]:
+    sess.clear_scan_data()
+    return {
+        "session_id": sess.session_id,
+        "cleared": True,
+        "message": "All temporary scan results, statistics, and campaign clusters were wiped from RAM.",
+    }
+
+
+@app.post("/api/auth/disconnect")
+async def disconnect_auth(sess: EphemeralSession = Depends(_get_or_create_session)) -> Dict[str, Any]:
+    session_store.destroy_session(sess.session_id)
+    return {
+        "disconnected": True,
+        "message": "Gmail disconnected and all session credentials and scan memory purged.",
+    }

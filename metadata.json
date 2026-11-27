@@ -1,0 +1,6 @@
+{
+  "name": "Scam Detector V3.0",
+  "description": "Privacy-first Gmail security monitoring, multi-layer phishing detection, and email forensic investigation platform powered by a rule-based Python security agent with zero permanent storage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
