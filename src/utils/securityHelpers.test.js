@@ -6,10 +6,9 @@ import {
   formatReportForClipboard,
   getRiskClassification,
   getRiskMeta,
-} from './securityHelpers';
-import type { SecurityReport } from '../types/security';
+} from './securityHelpers.js';
 
-function makeStubReport(overrides: Partial<SecurityReport> = {}): SecurityReport {
+function makeStubReport(overrides = {}) {
   return {
     report_id: 'RPT-TEST1',
     message_id: 'msg-1',

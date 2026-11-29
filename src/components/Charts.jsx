@@ -13,9 +13,7 @@ import {
   DoughnutController,
   BarController,
   LineController,
-  type ChartConfiguration,
 } from 'chart.js';
-import type { ThemeMode } from '../types/security';
 
 Chart.register(
   ArcElement,
@@ -32,20 +30,8 @@ Chart.register(
   LineController
 );
 
-interface BaseChartProps {
-  theme: ThemeMode;
-  height?: number;
-  ariaLabel: string;
-}
-
-export const DoughnutChart: React.FC<
-  BaseChartProps & {
-    labels: string[];
-    values: number[];
-    colors: string[];
-  }
-> = ({ theme, height = 220, ariaLabel, labels, values, colors }) => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+export function DoughnutChart({ theme, height = 220, ariaLabel, labels, values, colors }) {
+  const canvasRef = useRef(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -53,7 +39,7 @@ export const DoughnutChart: React.FC<
     const textColor = theme === 'dark' ? '#cbd5e1' : '#334155';
     const borderColor = theme === 'dark' ? '#111827' : '#ffffff';
 
-    const config: ChartConfiguration<'doughnut'> = {
+    const config = {
       type: 'doughnut',
       data: {
         labels,
@@ -94,17 +80,10 @@ export const DoughnutChart: React.FC<
       <canvas ref={canvasRef} aria-label={ariaLabel} role="img" />
     </div>
   );
-};
+}
 
-export const BarChart: React.FC<
-  BaseChartProps & {
-    labels: string[];
-    datasets: { label: string; data: number[]; backgroundColor: string | string[] }[];
-    horizontal?: boolean;
-    stacked?: boolean;
-  }
-> = ({ theme, height = 230, ariaLabel, labels, datasets, horizontal = false, stacked = false }) => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+export function BarChart({ theme, height = 230, ariaLabel, labels, datasets, horizontal = false, stacked = false }) {
+  const canvasRef = useRef(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -112,7 +91,7 @@ export const BarChart: React.FC<
     const textColor = theme === 'dark' ? '#94a3b8' : '#475569';
     const gridColor = theme === 'dark' ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.08)';
 
-    const config: ChartConfiguration<'bar'> = {
+    const config = {
       type: 'bar',
       data: {
         labels,
@@ -163,16 +142,10 @@ export const BarChart: React.FC<
       <canvas ref={canvasRef} aria-label={ariaLabel} role="img" />
     </div>
   );
-};
+}
 
-export const LineChart: React.FC<
-  BaseChartProps & {
-    labels: string[];
-    values: number[];
-    datasetLabel: string;
-  }
-> = ({ theme, height = 220, ariaLabel, labels, values, datasetLabel }) => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+export function LineChart({ theme, height = 220, ariaLabel, labels, values, datasetLabel }) {
+  const canvasRef = useRef(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -180,7 +153,7 @@ export const LineChart: React.FC<
     const textColor = theme === 'dark' ? '#94a3b8' : '#475569';
     const gridColor = theme === 'dark' ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.08)';
 
-    const config: ChartConfiguration<'line'> = {
+    const config = {
       type: 'line',
       data: {
         labels,
@@ -229,4 +202,4 @@ export const LineChart: React.FC<
       <canvas ref={canvasRef} aria-label={ariaLabel} role="img" />
     </div>
   );
-};
+}

@@ -8,21 +8,9 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
-import type { MonitorStatusInfo, PageId, SecurityReport } from '../types/security';
-import { formatTimestamp, getRiskMeta } from '../utils/securityHelpers';
+import { formatTimestamp, getRiskMeta } from '../utils/securityHelpers.js';
 
-interface LiveMonitoringPageProps {
-  monitorStatus: MonitorStatusInfo | null;
-  reports: SecurityReport[];
-  isSyncing: boolean;
-  onStartMonitoring: () => void;
-  onStopMonitoring: () => void;
-  onSyncNow: () => void;
-  onSelectReport: (report: SecurityReport) => void;
-  onNavigate: (page: PageId) => void;
-}
-
-export const LiveMonitoringPage: React.FC<LiveMonitoringPageProps> = ({
+export function LiveMonitoringPage({
   monitorStatus,
   reports,
   isSyncing,
@@ -31,7 +19,7 @@ export const LiveMonitoringPage: React.FC<LiveMonitoringPageProps> = ({
   onSyncNow,
   onSelectReport,
   onNavigate,
-}) => {
+}) {
   const connected = Boolean(monitorStatus?.gmail_connected);
   const active = Boolean(monitorStatus?.monitoring_active);
   const liveReports = reports.filter((r) => r.source === 'live_gmail');
@@ -251,4 +239,4 @@ export const LiveMonitoringPage: React.FC<LiveMonitoringPageProps> = ({
       </section>
     </div>
   );
-};
+}

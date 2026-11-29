@@ -1,21 +1,11 @@
-import type { SecurityReport } from '../types/security';
-
-export interface RiskMeta {
-  classification: 'Low Risk' | 'Caution' | 'Suspicious' | 'High Risk';
-  textClass: string;
-  barClass: string;
-  surfaceClass: string;
-  shortLabel: string;
-}
-
-export function getRiskClassification(score: number): 'Low Risk' | 'Caution' | 'Suspicious' | 'High Risk' {
+export function getRiskClassification(score) {
   if (score >= 70) return 'High Risk';
   if (score >= 40) return 'Suspicious';
   if (score >= 20) return 'Caution';
   return 'Low Risk';
 }
 
-export function getRiskMeta(scoreOrClass: number | string): RiskMeta {
+export function getRiskMeta(scoreOrClass) {
   const cls = typeof scoreOrClass === 'number' ? getRiskClassification(scoreOrClass) : scoreOrClass;
   switch (cls) {
     case 'High Risk':
@@ -53,14 +43,14 @@ export function getRiskMeta(scoreOrClass: number | string): RiskMeta {
   }
 }
 
-export function formatBytes(bytes: number): string {
+export function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function formatTimestamp(iso?: string | null): string {
+export function formatTimestamp(iso) {
   if (!iso) return 'Not yet synced';
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return iso;
@@ -73,16 +63,7 @@ export function formatTimestamp(iso?: string | null): string {
   });
 }
 
-export function filterReports(
-  reports: SecurityReport[],
-  filters: {
-    query?: string;
-    sender?: string;
-    risk?: string;
-    category?: string;
-    dateFrom?: string;
-  }
-): SecurityReport[] {
+export function filterReports(reports, filters) {
   const q = (filters.query || '').trim().toLowerCase();
   const senderQ = (filters.sender || '').trim().toLowerCase();
   const risk = filters.risk || 'all';
@@ -110,8 +91,8 @@ export function filterReports(
   });
 }
 
-export function formatReportForClipboard(report: SecurityReport): string {
-  const lines: string[] = [
+export function formatReportForClipboard(report) {
+  const lines = [
     `SCAM DETECTOR V3.0 — EPHEMERAL FORENSIC REPORT (${report.report_id})`,
     `Note: Session-only export. Not stored by Scam Detector V3.0.`,
     `----------------------------------------------------------------`,

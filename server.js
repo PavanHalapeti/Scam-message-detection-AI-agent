@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import express, { type NextFunction, type Request, type Response } from 'express';
+import express from 'express';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -15,32 +15,12 @@ const GMAIL_API_BASE = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const MESSAGE_ID_RE = /^[a-zA-Z0-9_-]{4,128}$/;
 const DEFAULT_TTL_MS = Math.max(5, Number(process.env.SESSION_TTL_MINUTES || 30)) * 60 * 1000;
 
-interface SessionBucket {
-  sessionId: string;
-  createdAt: number;
-  expiresAt: number;
-  ttlMs: number;
-  gmailEmail: string | null;
-  historyId: string | null;
-  watchExpirationMs: number | null;
-  monitoringActive: boolean;
-  monitorFolders: 'inbox' | 'spam' | 'all';
-  autoScan: boolean;
-  sensitivity: 'low' | 'balanced' | 'high';
-  lastSyncAt: string | null;
-  newEmailsDetected: number;
-  reports: Map<string, Record<string, unknown>>;
-  reportOrder: string[];
-  campaigns: Record<string, unknown>[];
-  processedMessageIds: Set<string>;
-}
-
 // Strictly volatile RAM-only session storage (zero database, zero disk writes).
-const ramSessions = new Map<string, SessionBucket>();
+const ramSessions = new Map();
 
-function createSessionBucket(ttlMs: number = DEFAULT_TTL_MS): SessionBucket {
+function createSessionBucket(ttlMs = DEFAULT_TTL_MS) {
   const now = Date.now();
-  const bucket: SessionBucket = {
+  const bucket = {
     sessionId: crypto.randomBytes(24).toString('hex'),
     createdAt: now,
     expiresAt: now + ttlMs,
@@ -63,7 +43,7 @@ function createSessionBucket(ttlMs: number = DEFAULT_TTL_MS): SessionBucket {
   return bucket;
 }
 
-function purgeExpiredSessions(): number {
+function purgeExpiredSessions() {
   const now = Date.now();
   let purged = 0;
   for (const [sid, bucket] of ramSessions.entries()) {
@@ -82,7 +62,7 @@ function purgeExpiredSessions(): number {
 const sweepTimer = setInterval(purgeExpiredSessions, 60_000);
 sweepTimer.unref();
 
-function getOrCreateSession(req: Request): SessionBucket {
+function getOrCreateSession(req) {
   purgeExpiredSessions();
   const rawSid = req.header('x-session-id');
   if (rawSid && /^[a-f0-9]{48}$/.test(rawSid)) {
@@ -95,7 +75,7 @@ function getOrCreateSession(req: Request): SessionBucket {
   return createSessionBucket();
 }
 
-function extractBearerToken(req: Request): string | null {
+function extractBearerToken(req) {
   const auth = req.header('authorization') || '';
   if (!auth.toLowerCase().startsWith('bearer ')) {
     return null;
@@ -104,7 +84,7 @@ function extractBearerToken(req: Request): string | null {
   return token.length > 10 ? token : null;
 }
 
-function runPythonAgent<T>(payload: Record<string, unknown>): Promise<T> {
+function runPythonAgent(payload) {
   return new Promise((resolve, reject) => {
     // Fixed script path, shell: false, data streamed strictly through stdio RAM pipes.
     const child = spawn(PYTHON_BIN, [CLI_RUNNER_PATH], {
@@ -113,16 +93,16 @@ function runPythonAgent<T>(payload: Record<string, unknown>): Promise<T> {
       stdio: ['pipe', 'pipe', 'pipe'],
     });
 
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
+    const stdoutChunks = [];
+    const stderrChunks = [];
 
     const timeout = setTimeout(() => {
       child.kill('SIGKILL');
       reject(new Error('Python security agent timed out.'));
     }, 20_000);
 
-    child.stdout.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
-    child.stderr.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
+    child.stdout.on('data', (chunk) => stdoutChunks.push(chunk));
+    child.stderr.on('data', (chunk) => stderrChunks.push(chunk));
 
     child.on('error', (err) => {
       clearTimeout(timeout);
@@ -138,7 +118,7 @@ function runPythonAgent<T>(payload: Record<string, unknown>): Promise<T> {
         return;
       }
       try {
-        const parsed = JSON.parse(out) as T & { ok?: boolean; error?: string };
+        const parsed = JSON.parse(out);
         if (parsed.ok === false) {
           reject(new Error(parsed.error || 'Python security agent reported an error.'));
           return;
@@ -154,11 +134,7 @@ function runPythonAgent<T>(payload: Record<string, unknown>): Promise<T> {
   });
 }
 
-async function gmailFetchJson(
-  token: string,
-  endpointPath: string,
-  options?: { method?: string; body?: Record<string, unknown> }
-): Promise<Record<string, unknown>> {
+async function gmailFetchJson(token, endpointPath, options) {
   const resp = await fetch(`${GMAIL_API_BASE}${endpointPath}`, {
     method: options?.method || 'GET',
     headers: {
@@ -170,53 +146,53 @@ async function gmailFetchJson(
 
   if (resp.status === 401) {
     const err = new Error('Gmail access token expired or revoked. Please reconnect Gmail.');
-    (err as Error & { status?: number }).status = 401;
+    err.status = 401;
     throw err;
   }
   if (resp.status === 403) {
     const err = new Error('Gmail permission denied or API quota exceeded. Verify read-only Gmail access.');
-    (err as Error & { status?: number }).status = 403;
+    err.status = 403;
     throw err;
   }
   if (resp.status === 429) {
     const err = new Error('Gmail API rate limit reached. Please wait a moment and try again.');
-    (err as Error & { status?: number }).status = 429;
+    err.status = 429;
     throw err;
   }
   if (!resp.ok) {
     const err = new Error(`Gmail API returned status ${resp.status}.`);
-    (err as Error & { status?: number }).status = 502;
+    err.status = 502;
     throw err;
   }
-  return (await resp.json()) as Record<string, unknown>;
+  return await resp.json();
 }
 
-async function refreshCampaigns(session: SessionBucket): Promise<void> {
+async function refreshCampaigns(session) {
   const reports = session.reportOrder
     .map((id) => session.reports.get(id))
-    .filter((r): r is Record<string, unknown> => Boolean(r));
+    .filter(Boolean);
   if (reports.length < 2) {
     session.campaigns = [];
     return;
   }
-  const res = await runPythonAgent<{ ok: boolean; campaigns: Record<string, unknown>[] }>({
+  const res = await runPythonAgent({
     command: 'campaigns',
     reports,
   });
   session.campaigns = res.campaigns || [];
 }
 
-function buildAnalytics(session: SessionBucket): Record<string, unknown> {
+function buildAnalytics(session) {
   const reports = session.reportOrder
     .map((id) => session.reports.get(id))
-    .filter((r): r is Record<string, unknown> => Boolean(r));
+    .filter(Boolean);
 
   let safeEmails = 0;
   let cautionEmails = 0;
   let suspiciousEmails = 0;
   let highRiskEmails = 0;
 
-  const categoryCounts: Record<string, number> = {
+  const categoryCounts = {
     'Sender & Domain': 0,
     'URL & Destination': 0,
     'Auth & Headers': 0,
@@ -224,7 +200,7 @@ function buildAnalytics(session: SessionBucket): Record<string, unknown> {
     'Brand Impersonation': 0,
     'Attachments & QR': 0,
   };
-  const catKeyMap: Record<string, string> = {
+  const catKeyMap = {
     sender_domain: 'Sender & Domain',
     url_destination: 'URL & Destination',
     auth_headers: 'Auth & Headers',
@@ -233,15 +209,15 @@ function buildAnalytics(session: SessionBucket): Record<string, unknown> {
     attachments_qr: 'Attachments & QR',
   };
 
-  const techniqueCounts = new Map<string, number>();
-  const senderRiskMap = new Map<string, { sender: string; count: number; maxScore: number }>();
+  const techniqueCounts = new Map();
+  const senderRiskMap = new Map();
   const authOutcomes = {
     SPF: { pass: 0, fail: 0, unavailable: 0 },
     DKIM: { pass: 0, fail: 0, unavailable: 0 },
     DMARC: { pass: 0, fail: 0, unavailable: 0 },
   };
   const riskHistogram = [0, 0, 0, 0, 0]; // 0-19, 20-39, 40-59, 60-79, 80-100
-  const timeline: { label: string; score: number; classification: string; subject: string }[] = [];
+  const timeline = [];
 
   for (const r of reports) {
     const score = Number(r.risk_score || 0);
@@ -254,7 +230,7 @@ function buildAnalytics(session: SessionBucket): Record<string, unknown> {
     const bucketIdx = Math.min(4, Math.floor(score / 20));
     riskHistogram[bucketIdx] += 1;
 
-    const overview = (r.email_overview || {}) as Record<string, unknown>;
+    const overview = r.email_overview || {};
     const sender = String(overview.sender || 'unknown');
     const prevSender = senderRiskMap.get(sender);
     if (!prevSender) {
@@ -264,7 +240,7 @@ function buildAnalytics(session: SessionBucket): Record<string, unknown> {
       prevSender.maxScore = Math.max(prevSender.maxScore, score);
     }
 
-    const breakdown = (r.score_breakdown || []) as Array<Record<string, unknown>>;
+    const breakdown = r.score_breakdown || [];
     for (const b of breakdown) {
       const key = String(b.category_key || '');
       if (Number(b.score || 0) > 0 && catKeyMap[key]) {
@@ -272,7 +248,7 @@ function buildAnalytics(session: SessionBucket): Record<string, unknown> {
       }
     }
 
-    const evidenceList = (r.evidence || []) as Array<Record<string, unknown>>;
+    const evidenceList = r.evidence || [];
     for (const ev of evidenceList) {
       if (ev.status === 'detected' || ev.status === 'failed_check') {
         const title = String(ev.title || '');
@@ -282,9 +258,9 @@ function buildAnalytics(session: SessionBucket): Record<string, unknown> {
       }
     }
 
-    const authChecks = (r.auth_checks || []) as Array<Record<string, unknown>>;
+    const authChecks = r.auth_checks || [];
     for (const chk of authChecks) {
-      const mech = String(chk.mechanism || '') as 'SPF' | 'DKIM' | 'DMARC';
+      const mech = String(chk.mechanism || '');
       const st = String(chk.status || 'unavailable');
       if (authOutcomes[mech]) {
         if (st === 'pass') authOutcomes[mech].pass += 1;
@@ -344,14 +320,14 @@ async function createServer() {
   app.use(express.json({ limit: '512kb' }));
 
   // Basic security headers compatible with AI Studio iframe embedding
-  app.use((_req: Request, res: Response, next: NextFunction) => {
+  app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Cache-Control', 'no-store');
     next();
   });
 
-  app.get('/api/health', (_req: Request, res: Response) => {
+  app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
       product: 'Scam Detector V3.0',
@@ -365,7 +341,7 @@ async function createServer() {
     });
   });
 
-  app.get('/api/gmail/profile', async (req: Request, res: Response) => {
+  app.get('/api/gmail/profile', async (req, res) => {
     const token = extractBearerToken(req);
     if (!token) {
       res.status(401).json({ error: 'Gmail access token required. Connect Gmail first.' });
@@ -387,12 +363,12 @@ async function createServer() {
         permission: 'Read-Only (gmail.readonly)',
       });
     } catch (err) {
-      const status = (err as Error & { status?: number }).status || 500;
+      const status = err?.status || 500;
       res.status(status).json({ error: err instanceof Error ? err.message : 'Failed to fetch Gmail profile.' });
     }
   });
 
-  app.get('/api/gmail/emails', async (req: Request, res: Response) => {
+  app.get('/api/gmail/emails', async (req, res) => {
     const token = extractBearerToken(req);
     if (!token) {
       res.status(401).json({ error: 'Gmail account is not connected.' });
@@ -418,8 +394,8 @@ async function createServer() {
 
     try {
       const listing = await gmailFetchJson(token, `/messages?${params.toString()}`);
-      const messages = (listing.messages as Array<{ id?: string }> | undefined) || [];
-      const existingByMsgId = new Map<string, Record<string, unknown>>();
+      const messages = listing.messages || [];
+      const existingByMsgId = new Map();
       for (const rep of session.reports.values()) {
         existingByMsgId.set(String(rep.message_id || ''), rep);
       }
@@ -433,8 +409,8 @@ async function createServer() {
               token,
               `/messages/${mid}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`
             );
-            const payload = (meta.payload || {}) as { headers?: Array<{ name?: string; value?: string }> };
-            const hdrs: Record<string, string> = {};
+            const payload = meta.payload || {};
+            const hdrs = {};
             for (const h of payload.headers || []) {
               if (h.name) hdrs[h.name.toLowerCase()] = String(h.value || '');
             }
@@ -444,7 +420,7 @@ async function createServer() {
               sender: hdrs.from || 'Unknown sender',
               subject: hdrs.subject || '(No Subject)',
               received_at: hdrs.date || '',
-              labels: (meta.labelIds as string[]) || [],
+              labels: meta.labelIds || [],
               snippet: String(meta.snippet || ''),
               scanned: Boolean(rep),
               report_id: rep ? String(rep.report_id) : null,
@@ -465,12 +441,12 @@ async function createServer() {
         result_size_estimate: Number(listing.resultSizeEstimate || 0),
       });
     } catch (err) {
-      const status = (err as Error & { status?: number }).status || 500;
+      const status = err?.status || 500;
       res.status(status).json({ error: err instanceof Error ? err.message : 'Failed to list Gmail emails.' });
     }
   });
 
-  app.get('/api/gmail/email/:messageId', async (req: Request, res: Response) => {
+  app.get('/api/gmail/email/:messageId', async (req, res) => {
     const token = extractBearerToken(req);
     if (!token) {
       res.status(401).json({ error: 'Gmail account is not connected.' });
@@ -486,8 +462,8 @@ async function createServer() {
         token,
         `/messages/${messageId}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Reply-To&metadataHeaders=Subject&metadataHeaders=Date`
       );
-      const payload = (meta.payload || {}) as { headers?: Array<{ name?: string; value?: string }> };
-      const hdrs: Record<string, string> = {};
+      const payload = meta.payload || {};
+      const hdrs = {};
       for (const h of payload.headers || []) {
         if (h.name) hdrs[h.name.toLowerCase()] = String(h.value || '');
       }
@@ -498,15 +474,15 @@ async function createServer() {
         reply_to: hdrs['reply-to'] || '',
         subject: hdrs.subject || '(No Subject)',
         received_at: hdrs.date || '',
-        labels: (meta.labelIds as string[]) || [],
+        labels: meta.labelIds || [],
       });
     } catch (err) {
-      const status = (err as Error & { status?: number }).status || 500;
+      const status = err?.status || 500;
       res.status(status).json({ error: err instanceof Error ? err.message : 'Failed to fetch email metadata.' });
     }
   });
 
-  app.post('/api/scan/email/:messageId', async (req: Request, res: Response) => {
+  app.post('/api/scan/email/:messageId', async (req, res) => {
     const token = extractBearerToken(req);
     if (!token) {
       res.status(401).json({ error: 'Gmail account is not connected.' });
@@ -522,7 +498,7 @@ async function createServer() {
 
     try {
       const fullMsg = await gmailFetchJson(token, `/messages/${messageId}?format=full`);
-      const pyRes = await runPythonAgent<{ ok: boolean; report: Record<string, unknown> }>({
+      const pyRes = await runPythonAgent({
         command: 'analyze',
         sensitivity,
         email: { gmail_payload: fullMsg, source: 'live_gmail' },
@@ -537,23 +513,23 @@ async function createServer() {
 
       res.json({ session_id: session.sessionId, report, campaigns: session.campaigns });
     } catch (err) {
-      const status = (err as Error & { status?: number }).status || 500;
+      const status = err?.status || 500;
       res.status(status).json({ error: err instanceof Error ? err.message : 'Failed to scan email.' });
     }
   });
 
-  app.post('/api/scan/batch', async (req: Request, res: Response) => {
+  app.post('/api/scan/batch', async (req, res) => {
     const token = extractBearerToken(req);
     if (!token) {
       res.status(401).json({ error: 'Gmail account is not connected.' });
       return;
     }
     const session = getOrCreateSession(req);
-    const messageIds = Array.isArray(req.body?.message_ids) ? (req.body.message_ids as string[]).slice(0, 20) : [];
+    const messageIds = Array.isArray(req.body?.message_ids) ? req.body.message_ids.slice(0, 20) : [];
     const sensitivity = String(req.body?.sensitivity || session.sensitivity || 'balanced');
 
-    const reports: Record<string, unknown>[] = [];
-    const errors: { message_id: string; error: string }[] = [];
+    const reports = [];
+    const errors = [];
 
     for (const mid of messageIds) {
       if (!MESSAGE_ID_RE.test(String(mid))) {
@@ -562,7 +538,7 @@ async function createServer() {
       }
       try {
         const fullMsg = await gmailFetchJson(token, `/messages/${mid}?format=full`);
-        const pyRes = await runPythonAgent<{ ok: boolean; report: Record<string, unknown> }>({
+        const pyRes = await runPythonAgent({
           command: 'analyze',
           sensitivity,
           email: { gmail_payload: fullMsg, source: 'live_gmail' },
@@ -582,7 +558,7 @@ async function createServer() {
     res.json({ session_id: session.sessionId, reports, errors, campaigns: session.campaigns });
   });
 
-  app.post('/api/scan/raw', async (req: Request, res: Response) => {
+  app.post('/api/scan/raw', async (req, res) => {
     const session = getOrCreateSession(req);
     const rawEml = String(req.body?.raw_eml || '');
     const sensitivity = String(req.body?.sensitivity || session.sensitivity || 'balanced');
@@ -597,7 +573,7 @@ async function createServer() {
     }
 
     try {
-      const pyRes = await runPythonAgent<{ ok: boolean; report: Record<string, unknown> }>({
+      const pyRes = await runPythonAgent({
         command: 'analyze',
         sensitivity,
         email: {
@@ -618,7 +594,7 @@ async function createServer() {
     }
   });
 
-  app.get('/api/monitor/status', (req: Request, res: Response) => {
+  app.get('/api/monitor/status', (req, res) => {
     const session = getOrCreateSession(req);
     const pubsubConfigured = Boolean(process.env.GMAIL_PUBSUB_TOPIC);
     res.json({
@@ -641,7 +617,7 @@ async function createServer() {
     });
   });
 
-  app.post('/api/monitor/start', async (req: Request, res: Response) => {
+  app.post('/api/monitor/start', async (req, res) => {
     const token = extractBearerToken(req);
     if (!token) {
       res.status(401).json({ error: 'Connect your Gmail account before starting live monitoring.' });
@@ -684,29 +660,29 @@ async function createServer() {
         last_sync_at: session.lastSyncAt,
       });
     } catch (err) {
-      const status = (err as Error & { status?: number }).status || 500;
+      const status = err?.status || 500;
       res.status(status).json({ error: err instanceof Error ? err.message : 'Unable to start monitoring.' });
     }
   });
 
-  app.post('/api/monitor/stop', (req: Request, res: Response) => {
+  app.post('/api/monitor/stop', (req, res) => {
     const session = getOrCreateSession(req);
     session.monitoringActive = false;
     res.json({ session_id: session.sessionId, monitoring_active: false });
   });
 
   // Incremental Gmail history.list sync + fallback recovery for automatic monitoring
-  app.post('/api/monitor/sync', async (req: Request, res: Response) => {
+  app.post('/api/monitor/sync', async (req, res) => {
     const token = extractBearerToken(req);
     if (!token) {
       res.status(401).json({ error: 'Gmail account is not connected.' });
       return;
     }
     const session = getOrCreateSession(req);
-    const newReports: Record<string, unknown>[] = [];
+    const newReports = [];
 
     try {
-      let candidateIds: string[] = [];
+      let candidateIds = [];
 
       if (session.historyId) {
         try {
@@ -717,7 +693,7 @@ async function createServer() {
           if (hist.historyId) {
             session.historyId = String(hist.historyId);
           }
-          const records = (hist.history as Array<{ messagesAdded?: Array<{ message?: { id?: string } }> }>) || [];
+          const records = hist.history || [];
           for (const rec of records) {
             for (const added of rec.messagesAdded || []) {
               const mid = added.message?.id;
@@ -737,7 +713,7 @@ async function createServer() {
       if (candidateIds.length === 0 && req.body?.initial_scan === true) {
         const labelParam = session.monitorFolders === 'inbox' ? '&labelIds=INBOX' : '&includeSpamTrash=true';
         const recent = await gmailFetchJson(token, `/messages?maxResults=5${labelParam}`);
-        const msgs = (recent.messages as Array<{ id?: string }>) || [];
+        const msgs = recent.messages || [];
         candidateIds = msgs
           .map((m) => String(m.id || ''))
           .filter((id) => MESSAGE_ID_RE.test(id) && !session.processedMessageIds.has(id));
@@ -746,7 +722,7 @@ async function createServer() {
       const uniqueIds = [...new Set(candidateIds)].slice(0, 5);
       for (const mid of uniqueIds) {
         const fullMsg = await gmailFetchJson(token, `/messages/${mid}?format=full`);
-        const pyRes = await runPythonAgent<{ ok: boolean; report: Record<string, unknown> }>({
+        const pyRes = await runPythonAgent({
           command: 'analyze',
           sensitivity: session.sensitivity,
           email: { gmail_payload: fullMsg, source: 'live_gmail' },
@@ -774,12 +750,12 @@ async function createServer() {
         campaigns: session.campaigns,
       });
     } catch (err) {
-      const status = (err as Error & { status?: number }).status || 500;
+      const status = err?.status || 500;
       res.status(status).json({ error: err instanceof Error ? err.message : 'Monitoring sync failed.' });
     }
   });
 
-  app.post('/api/pubsub/notifications', (req: Request, res: Response) => {
+  app.post('/api/pubsub/notifications', (req, res) => {
     const expected = process.env.PUBSUB_VERIFICATION_TOKEN || '';
     if (!expected) {
       res.status(503).json({ error: 'PUBSUB_VERIFICATION_TOKEN is not configured.' });
@@ -795,12 +771,12 @@ async function createServer() {
     res.json({ acknowledged: true, received_at: new Date().toISOString() });
   });
 
-  app.get('/api/analytics/session', (req: Request, res: Response) => {
+  app.get('/api/analytics/session', (req, res) => {
     const session = getOrCreateSession(req);
     res.json(buildAnalytics(session));
   });
 
-  app.get('/api/investigation/:sessionReportId', (req: Request, res: Response) => {
+  app.get('/api/investigation/:sessionReportId', (req, res) => {
     const session = getOrCreateSession(req);
     const reportId = String(req.params.sessionReportId || '');
     const report = session.reports.get(reportId);
@@ -811,16 +787,16 @@ async function createServer() {
     res.json({ session_id: session.sessionId, report });
   });
 
-  app.get('/api/threat-intel', async (req: Request, res: Response) => {
+  app.get('/api/threat-intel', async (req, res) => {
     const session = getOrCreateSession(req);
     try {
-      const pyRes = await runPythonAgent<{ ok: boolean; catalog: Record<string, unknown> }>({
+      const pyRes = await runPythonAgent({
         command: 'threat_catalog',
       });
       // Extract session-only lookalike/brand/malicious findings from RAM
-      const sessionIndicators: Record<string, unknown>[] = [];
+      const sessionIndicators = [];
       for (const rep of session.reports.values()) {
-        const urls = (rep.urls as Array<Record<string, unknown>>) || [];
+        const urls = rep.urls || [];
         for (const u of urls) {
           if (u.risk_level === 'High' || u.risk_level === 'Suspicious' || u.is_lookalike) {
             sessionIndicators.push({
@@ -845,14 +821,14 @@ async function createServer() {
     }
   });
 
-  app.post('/api/threat-intel/lookup', async (req: Request, res: Response) => {
+  app.post('/api/threat-intel/lookup', async (req, res) => {
     const indicator = String(req.body?.indicator || '').trim();
     if (indicator.length < 3 || indicator.length > 512) {
       res.status(400).json({ error: 'Enter a valid domain or URL indicator (3–512 characters).' });
       return;
     }
     try {
-      const pyRes = await runPythonAgent<{ ok: boolean; result: Record<string, unknown> }>({
+      const pyRes = await runPythonAgent({
         command: 'lookup_indicator',
         indicator,
       });
@@ -862,7 +838,7 @@ async function createServer() {
     }
   });
 
-  app.post('/api/session/settings', (req: Request, res: Response) => {
+  app.post('/api/session/settings', (req, res) => {
     const session = getOrCreateSession(req);
     if (req.body?.sensitivity && ['low', 'balanced', 'high'].includes(req.body.sensitivity)) {
       session.sensitivity = req.body.sensitivity;
@@ -887,7 +863,7 @@ async function createServer() {
     });
   });
 
-  app.post('/api/session/clear', (req: Request, res: Response) => {
+  app.post('/api/session/clear', (req, res) => {
     const session = getOrCreateSession(req);
     session.reports.clear();
     session.reportOrder = [];
@@ -901,16 +877,18 @@ async function createServer() {
     });
   });
 
-  app.post('/api/auth/disconnect', (req: Request, res: Response) => {
+  app.post('/api/auth/disconnect', (req, res) => {
     const rawSid = req.header('x-session-id');
     if (rawSid && ramSessions.has(rawSid)) {
-      const bucket = ramSessions.get(rawSid)!;
-      bucket.reports.clear();
-      bucket.reportOrder = [];
-      bucket.campaigns = [];
-      bucket.processedMessageIds.clear();
-      bucket.gmailEmail = null;
-      bucket.monitoringActive = false;
+      const bucket = ramSessions.get(rawSid);
+      if (bucket) {
+        bucket.reports.clear();
+        bucket.reportOrder = [];
+        bucket.campaigns = [];
+        bucket.processedMessageIds.clear();
+        bucket.gmailEmail = null;
+        bucket.monitoringActive = false;
+      }
       ramSessions.delete(rawSid);
     }
     res.json({
@@ -925,7 +903,7 @@ async function createServer() {
 
   if (isProd) {
     app.use(express.static(distDir));
-    app.get('*', (_req: Request, res: Response) => {
+    app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {

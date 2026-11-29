@@ -1,23 +1,14 @@
 import React, { useState } from 'react';
 import { Globe, Search, ShieldAlert, ShieldCheck } from 'lucide-react';
-import type { IndicatorLookupResult, ThreatIntelCatalog } from '../types/security';
-import { formatTimestamp } from '../utils/securityHelpers';
+import { formatTimestamp } from '../utils/securityHelpers.js';
 
-interface ThreatIntelligencePageProps {
-  catalog: ThreatIntelCatalog | null;
-  onLookupIndicator: (indicator: string) => Promise<IndicatorLookupResult>;
-}
-
-export const ThreatIntelligencePage: React.FC<ThreatIntelligencePageProps> = ({
-  catalog,
-  onLookupIndicator,
-}) => {
+export function ThreatIntelligencePage({ catalog, onLookupIndicator }) {
   const [query, setQuery] = useState('');
-  const [lookupResult, setLookupResult] = useState<IndicatorLookupResult | null>(null);
-  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [lookupResult, setLookupResult] = useState(null);
+  const [lookupError, setLookupError] = useState(null);
   const [isLookingUp, setIsLookingUp] = useState(false);
 
-  const handleLookup = async (e: React.FormEvent) => {
+  const handleLookup = async (e) => {
     e.preventDefault();
     setLookupError(null);
     if (query.trim().length < 3) {
@@ -208,4 +199,4 @@ export const ThreatIntelligencePage: React.FC<ThreatIntelligencePageProps> = ({
       </section>
     </div>
   );
-};
+}

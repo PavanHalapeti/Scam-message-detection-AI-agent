@@ -1,19 +1,8 @@
 import React from 'react';
 import { CheckCircle2, Lock, Trash2 } from 'lucide-react';
-import type { SessionAnalytics } from '../types/security';
-import { formatTimestamp } from '../utils/securityHelpers';
+import { formatTimestamp } from '../utils/securityHelpers.js';
 
-interface PrivacyCentrePageProps {
-  analytics: SessionAnalytics | null;
-  gmailConnected: boolean;
-  onRequestClearSession: () => void;
-}
-
-export const PrivacyCentrePage: React.FC<PrivacyCentrePageProps> = ({
-  analytics,
-  gmailConnected,
-  onRequestClearSession,
-}) => {
+export function PrivacyCentrePage({ analytics, gmailConnected, onRequestClearSession }) {
   const guarantees = [
     { label: 'Gmail Permission Scope', value: 'Read-Only (gmail.readonly)', detail: 'Cannot delete, send, modify, or alter labels on any email.' },
     { label: 'Email Data Processing', value: 'Temporary RAM Only', detail: 'Emails are processed transiently in backend memory and never written to disk.' },
@@ -110,4 +99,4 @@ export const PrivacyCentrePage: React.FC<PrivacyCentrePageProps> = ({
       </section>
     </div>
   );
-};
+}

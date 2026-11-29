@@ -1,20 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { BarChart3, MailPlus } from 'lucide-react';
-import { BarChart, DoughnutChart, LineChart } from '../components/Charts';
-import type { PageId, SessionAnalytics, ThemeMode } from '../types/security';
+import { BarChart, DoughnutChart, LineChart } from '../components/Charts.jsx';
 
-interface SecurityAnalyticsPageProps {
-  analytics: SessionAnalytics | null;
-  theme: ThemeMode;
-  onNavigate: (page: PageId) => void;
-}
-
-export const SecurityAnalyticsPage: React.FC<SecurityAnalyticsPageProps> = ({
-  analytics,
-  theme,
-  onNavigate,
-}) => {
-  const [sourceFilter, setSourceFilter] = useState<'all' | 'live_gmail' | 'manual_paste'>('all');
+export function SecurityAnalyticsPage({ analytics, theme, onNavigate }) {
+  const [sourceFilter, setSourceFilter] = useState('all');
 
   const filtered = useMemo(() => {
     const reports = analytics?.reports || [];
@@ -26,7 +15,7 @@ export const SecurityAnalyticsPage: React.FC<SecurityAnalyticsPageProps> = ({
     let safe = 0;
     let suspiciousOrHigh = 0;
     const hist = [0, 0, 0, 0, 0];
-    const cats: Record<string, number> = {
+    const cats = {
       'Sender & Domain': 0,
       'URL & Destination': 0,
       'Auth & Headers': 0,
@@ -34,7 +23,7 @@ export const SecurityAnalyticsPage: React.FC<SecurityAnalyticsPageProps> = ({
       'Brand Impersonation': 0,
       'Attachments & QR': 0,
     };
-    const keyMap: Record<string, string> = {
+    const keyMap = {
       sender_domain: 'Sender & Domain',
       url_destination: 'URL & Destination',
       auth_headers: 'Auth & Headers',
@@ -42,7 +31,7 @@ export const SecurityAnalyticsPage: React.FC<SecurityAnalyticsPageProps> = ({
       brand_impersonation: 'Brand Impersonation',
       attachments_qr: 'Attachments & QR',
     };
-    const techMap = new Map<string, number>();
+    const techMap = new Map();
     const auth = {
       SPF: { pass: 0, fail: 0, unavailable: 0 },
       DKIM: { pass: 0, fail: 0, unavailable: 0 },
@@ -97,11 +86,11 @@ export const SecurityAnalyticsPage: React.FC<SecurityAnalyticsPageProps> = ({
         </div>
 
         <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-1">
-          {([
+          {[
             ['all', 'All Session Scans'],
             ['live_gmail', 'Live Gmail'],
             ['manual_paste', 'Raw EML'],
-          ] as const).map(([val, label]) => (
+          ].map(([val, label]) => (
             <button
               key={val}
               type="button"
@@ -253,4 +242,4 @@ export const SecurityAnalyticsPage: React.FC<SecurityAnalyticsPageProps> = ({
       )}
     </div>
   );
-};
+}

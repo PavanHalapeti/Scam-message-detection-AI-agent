@@ -1,38 +1,7 @@
 import React from 'react';
 import { MailPlus, Moon, Sun, Unplug } from 'lucide-react';
-import type {
-  InterfaceMode,
-  MonitorFolderScope,
-  PageId,
-  SensitivityLevel,
-  ThemeMode,
-} from '../types/security';
 
-interface SettingsPageProps {
-  gmailConnected: boolean;
-  gmailEmail: string | null;
-  theme: ThemeMode;
-  interfaceMode: InterfaceMode;
-  folders: MonitorFolderScope;
-  autoScan: boolean;
-  notificationsEnabled: boolean;
-  sensitivity: SensitivityLevel;
-  ttlMinutes: number;
-  threatIntelIndicatorLookup: boolean;
-  onChangeTheme: (t: ThemeMode) => void;
-  onChangeInterfaceMode: (m: InterfaceMode) => void;
-  onChangeFolders: (f: MonitorFolderScope) => void;
-  onChangeAutoScan: (enabled: boolean) => void;
-  onChangeNotifications: (enabled: boolean) => void;
-  onChangeSensitivity: (s: SensitivityLevel) => void;
-  onChangeTtl: (minutes: number) => void;
-  onChangeThreatIntelLookup: (enabled: boolean) => void;
-  onRequestDisconnect: () => void;
-  onRequestClearSession: () => void;
-  onNavigate: (page: PageId) => void;
-}
-
-export const SettingsPage: React.FC<SettingsPageProps> = ({
+export function SettingsPage({
   gmailConnected,
   gmailEmail,
   theme,
@@ -54,7 +23,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onRequestDisconnect,
   onRequestClearSession,
   onNavigate,
-}) => {
+}) {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
@@ -117,7 +86,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <select
             id="settings-folders"
             value={folders}
-            onChange={(e) => onChangeFolders(e.target.value as MonitorFolderScope)}
+            onChange={(e) => onChangeFolders(e.target.value)}
             className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
           >
             <option value="inbox">Inbox Only</option>
@@ -163,7 +132,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <p className="text-xs text-slate-500 dark:text-slate-400">Adjusts rule score weighting (0.85x Low, 1.0x Balanced, 1.15x High).</p>
           </div>
           <div className="inline-flex rounded-lg bg-slate-100 dark:bg-[#0B0F17] p-1">
-            {(['low', 'balanced', 'high'] as SensitivityLevel[]).map((lvl) => (
+            {['low', 'balanced', 'high'].map((lvl) => (
               <button
                 key={lvl}
                 type="button"
@@ -332,4 +301,4 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       </section>
     </div>
   );
-};
+}

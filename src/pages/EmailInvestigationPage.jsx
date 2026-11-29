@@ -11,24 +11,15 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
-import type { InterfaceMode, PageId, SecurityReport } from '../types/security';
-import { formatBytes, formatReportForClipboard, formatTimestamp, getRiskMeta } from '../utils/securityHelpers';
+import { formatBytes, formatReportForClipboard, formatTimestamp, getRiskMeta } from '../utils/securityHelpers.js';
 
-interface EmailInvestigationPageProps {
-  report: SecurityReport | null;
-  allReports: SecurityReport[];
-  interfaceMode: InterfaceMode;
-  onSelectReport: (report: SecurityReport) => void;
-  onNavigate: (page: PageId) => void;
-}
-
-export const EmailInvestigationPage: React.FC<EmailInvestigationPageProps> = ({
+export function EmailInvestigationPage({
   report,
   allReports,
   interfaceMode,
   onSelectReport,
   onNavigate,
-}) => {
+}) {
   const [copied, setCopied] = useState(false);
 
   if (!report) {
@@ -558,4 +549,4 @@ export const EmailInvestigationPage: React.FC<EmailInvestigationPageProps> = ({
       )}
     </div>
   );
-};
+}

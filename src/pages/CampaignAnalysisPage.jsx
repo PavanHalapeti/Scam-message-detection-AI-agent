@@ -1,21 +1,8 @@
 import React from 'react';
 import { Layers, MailPlus, ShieldAlert } from 'lucide-react';
-import type { CampaignCluster, PageId, SecurityReport } from '../types/security';
-import { getRiskMeta } from '../utils/securityHelpers';
+import { getRiskMeta } from '../utils/securityHelpers.js';
 
-interface CampaignAnalysisPageProps {
-  campaigns: CampaignCluster[];
-  reports: SecurityReport[];
-  onSelectReport: (report: SecurityReport) => void;
-  onNavigate: (page: PageId) => void;
-}
-
-export const CampaignAnalysisPage: React.FC<CampaignAnalysisPageProps> = ({
-  campaigns,
-  reports,
-  onSelectReport,
-  onNavigate,
-}) => {
+export function CampaignAnalysisPage({ campaigns, reports, onSelectReport, onNavigate }) {
   return (
     <div className="space-y-6">
       <div>
@@ -160,4 +147,4 @@ export const CampaignAnalysisPage: React.FC<CampaignAnalysisPageProps> = ({
       )}
     </div>
   );
-};
+}

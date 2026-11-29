@@ -10,35 +10,9 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
-import type {
-  GmailEmailSummary,
-  MonitorFolderScope,
-  PageId,
-  SecurityReport,
-  SensitivityLevel,
-} from '../types/security';
-import { filterReports, formatTimestamp, getRiskMeta } from '../utils/securityHelpers';
+import { filterReports, formatTimestamp, getRiskMeta } from '../utils/securityHelpers.js';
 
-interface EmailScannerPageProps {
-  gmailConnected: boolean;
-  reports: SecurityReport[];
-  gmailEmails: GmailEmailSummary[];
-  gmailNextPageToken: string | null;
-  isLoadingGmail: boolean;
-  scanningMessageId: string | null;
-  batchProgress: { current: number; total: number } | null;
-  sensitivity: SensitivityLevel;
-  folders: MonitorFolderScope;
-  onLoadGmailEmails: (opts?: { q?: string; folder?: MonitorFolderScope; pageToken?: string | null }) => void;
-  onScanGmailEmail: (messageId: string) => void;
-  onScanBatch: (messageIds: string[]) => void;
-  onScanRawEmail: (rawEml: string) => Promise<void>;
-  onSelectReport: (report: SecurityReport) => void;
-  onRequestClearSession: () => void;
-  onNavigate: (page: PageId) => void;
-}
-
-export const EmailScannerPage: React.FC<EmailScannerPageProps> = ({
+export function EmailScannerPage({
   gmailConnected,
   reports,
   gmailEmails,
@@ -54,11 +28,11 @@ export const EmailScannerPage: React.FC<EmailScannerPageProps> = ({
   onSelectReport,
   onRequestClearSession,
   onNavigate,
-}) => {
-  const [activeTab, setActiveTab] = useState<'session' | 'gmail' | 'raw'>(gmailConnected ? 'gmail' : 'session');
+}) {
+  const [activeTab, setActiveTab] = useState(gmailConnected ? 'gmail' : 'session');
   const [gmailQuery, setGmailQuery] = useState('');
-  const [gmailFolder, setGmailFolder] = useState<MonitorFolderScope>(folders);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [gmailFolder, setGmailFolder] = useState(folders);
+  const [selectedIds, setSelectedIds] = useState([]);
 
   // Session result filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -71,7 +45,7 @@ export const EmailScannerPage: React.FC<EmailScannerPageProps> = ({
 
   // Raw EML scanner state
   const [rawEml, setRawEml] = useState('');
-  const [rawError, setRawError] = useState<string | null>(null);
+  const [rawError, setRawError] = useState(null);
   const [isScanningRaw, setIsScanningRaw] = useState(false);
 
   const filteredReports = useMemo(
@@ -89,11 +63,11 @@ export const EmailScannerPage: React.FC<EmailScannerPageProps> = ({
   const totalPages = Math.max(1, Math.ceil(filteredReports.length / pageSize));
   const pagedReports = filteredReports.slice((page - 1) * pageSize, page * pageSize);
 
-  const handleToggleSelect = (mid: string) => {
+  const handleToggleSelect = (mid) => {
     setSelectedIds((prev) => (prev.includes(mid) ? prev.filter((id) => id !== mid) : [...prev, mid]));
   };
 
-  const handleRawSubmit = async (e: React.FormEvent) => {
+  const handleRawSubmit = async (e) => {
     e.preventDefault();
     setRawError(null);
     if (rawEml.trim().length < 10) {
@@ -227,7 +201,7 @@ export const EmailScannerPage: React.FC<EmailScannerPageProps> = ({
                   aria-label="Select Gmail folder"
                   value={gmailFolder}
                   onChange={(e) => {
-                    const nextFolder = e.target.value as MonitorFolderScope;
+                    const nextFolder = e.target.value;
                     setGmailFolder(nextFolder);
                     onLoadGmailEmails({ q: gmailQuery, folder: nextFolder, pageToken: null });
                   }}
@@ -602,4 +576,4 @@ export const EmailScannerPage: React.FC<EmailScannerPageProps> = ({
       )}
     </div>
   );
-};
+}

@@ -1,16 +1,6 @@
 import React from 'react';
 
-interface GoogleSignInButtonProps {
-  onClick: () => void;
-  disabled?: boolean;
-  label?: string;
-}
-
-export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
-  onClick,
-  disabled = false,
-  label = 'Sign in with Google',
-}) => {
+export function GoogleSignInButton({ onClick, disabled = false, label = 'Sign in with Google' }) {
   return (
     <button
       type="button"
@@ -44,4 +34,4 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
       </div>
     </button>
   );
-};
+}

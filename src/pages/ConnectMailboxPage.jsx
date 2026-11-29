@@ -12,40 +12,10 @@ import {
   ShieldCheck,
   Unplug,
 } from 'lucide-react';
-import { GoogleSignInButton } from '../components/GoogleSignInButton';
-import type {
-  GmailProfileInfo,
-  MonitorFolderScope,
-  MonitorStatusInfo,
-  PageId,
-  SensitivityLevel,
-} from '../types/security';
-import { formatTimestamp } from '../utils/securityHelpers';
+import { GoogleSignInButton } from '../components/GoogleSignInButton.jsx';
+import { formatTimestamp } from '../utils/securityHelpers.js';
 
-interface ConnectMailboxPageProps {
-  gmailConnected: boolean;
-  gmailProfile: GmailProfileInfo | null;
-  monitorStatus: MonitorStatusInfo | null;
-  isConnecting: boolean;
-  isSyncing: boolean;
-  folders: MonitorFolderScope;
-  sensitivity: SensitivityLevel;
-  autoScan: boolean;
-  ttlMinutes: number;
-  authError: string | null;
-  onConnectGmail: () => void;
-  onStartMonitoring: () => void;
-  onStopMonitoring: () => void;
-  onSyncNow: () => void;
-  onDisconnect: () => void;
-  onChangeFolders: (f: MonitorFolderScope) => void;
-  onChangeSensitivity: (s: SensitivityLevel) => void;
-  onChangeAutoScan: (enabled: boolean) => void;
-  onChangeTtl: (minutes: number) => void;
-  onNavigate: (page: PageId) => void;
-}
-
-export const ConnectMailboxPage: React.FC<ConnectMailboxPageProps> = ({
+export function ConnectMailboxPage({
   gmailConnected,
   gmailProfile,
   monitorStatus,
@@ -66,7 +36,7 @@ export const ConnectMailboxPage: React.FC<ConnectMailboxPageProps> = ({
   onChangeAutoScan,
   onChangeTtl,
   onNavigate,
-}) => {
+}) {
   const monitoringActive = Boolean(monitorStatus?.monitoring_active);
 
   return (
@@ -292,7 +262,7 @@ export const ConnectMailboxPage: React.FC<ConnectMailboxPageProps> = ({
               <select
                 id="connect-folders"
                 value={folders}
-                onChange={(e) => onChangeFolders(e.target.value as MonitorFolderScope)}
+                onChange={(e) => onChangeFolders(e.target.value)}
                 className="mt-1.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
               >
                 <option value="inbox">Inbox Only</option>
@@ -306,7 +276,7 @@ export const ConnectMailboxPage: React.FC<ConnectMailboxPageProps> = ({
                 Detection Sensitivity
               </label>
               <div id="connect-sensitivity" className="mt-1.5 grid grid-cols-3 gap-1 rounded-lg bg-slate-100 dark:bg-[#0B0F17] p-1">
-                {(['low', 'balanced', 'high'] as SensitivityLevel[]).map((level) => (
+                {['low', 'balanced', 'high'].map((level) => (
                   <button
                     key={level}
                     type="button"
@@ -419,4 +389,4 @@ export const ConnectMailboxPage: React.FC<ConnectMailboxPageProps> = ({
       </section>
     </div>
   );
-};
+}

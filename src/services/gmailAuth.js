@@ -4,7 +4,6 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
-  type User,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -22,13 +21,10 @@ provider.setCustomParameters({ prompt: 'select_account' });
 
 // Volatile RAM-only token cache — NEVER saved to localStorage, sessionStorage, or IndexedDB.
 let isSigningIn = false;
-let cachedAccessToken: string | null = null;
+let cachedAccessToken = null;
 
-export function initGmailAuth(
-  onAuthReady?: (user: User, token: string) => void,
-  onAuthSignedOut?: () => void
-) {
-  return onAuthStateChanged(auth, (user: User | null) => {
+export function initGmailAuth(onAuthReady, onAuthSignedOut) {
+  return onAuthStateChanged(auth, (user) => {
     if (user && cachedAccessToken) {
       onAuthReady?.(user, cachedAccessToken);
     } else if (!isSigningIn) {
@@ -38,10 +34,7 @@ export function initGmailAuth(
   });
 }
 
-export async function connectGmailWithGoogle(): Promise<{
-  user: User;
-  accessToken: string;
-}> {
+export async function connectGmailWithGoogle() {
   try {
     isSigningIn = true;
     const result = await signInWithPopup(auth, provider);
@@ -59,11 +52,11 @@ export async function connectGmailWithGoogle(): Promise<{
   }
 }
 
-export function getGmailAccessToken(): string | null {
+export function getGmailAccessToken() {
   return cachedAccessToken;
 }
 
-export async function disconnectGmailAuth(): Promise<void> {
+export async function disconnectGmailAuth() {
   cachedAccessToken = null;
   try {
     await auth.signOut();

@@ -1,37 +1,13 @@
 import React from 'react';
 import {
-  Activity,
   ArrowRight,
-  MailPlus,
-  Search,
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
-import { BarChart, DoughnutChart, LineChart } from '../components/Charts';
-import type {
-  MonitorStatusInfo,
-  PageId,
-  SecurityReport,
-  SessionAnalytics,
-  ThemeMode,
-} from '../types/security';
-import { formatTimestamp, getRiskMeta } from '../utils/securityHelpers';
+import { BarChart, DoughnutChart, LineChart } from '../components/Charts.jsx';
+import { formatTimestamp, getRiskMeta } from '../utils/securityHelpers.js';
 
-interface OverviewPageProps {
-  analytics: SessionAnalytics | null;
-  monitorStatus: MonitorStatusInfo | null;
-  theme: ThemeMode;
-  onNavigate: (page: PageId) => void;
-  onSelectReport: (report: SecurityReport) => void;
-}
-
-export const OverviewPage: React.FC<OverviewPageProps> = ({
-  analytics,
-  monitorStatus,
-  theme,
-  onNavigate,
-  onSelectReport,
-}) => {
+export function OverviewPage({ analytics, monitorStatus, theme, onNavigate, onSelectReport }) {
   const total = analytics?.total_scanned ?? 0;
   const safe = analytics?.safe_emails ?? 0;
   const caution = analytics?.caution_emails ?? 0;
@@ -57,27 +33,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
             Session-only telemetry from your active Python Security Agent. Zero permanent email storage.
           </p>
-        </div>
-        <div className="flex items-center gap-3">
-          {!gmailConnected ? (
-            <button
-              type="button"
-              onClick={() => onNavigate('connect-mailbox')}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
-            >
-              <MailPlus className="h-4 w-4" aria-hidden="true" />
-              Connect Mailbox
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onNavigate('live-monitoring')}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
-            >
-              <Activity className="h-4 w-4" aria-hidden="true" />
-              Open Live Monitoring
-            </button>
-          )}
         </div>
       </div>
 
@@ -147,24 +102,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               Connect your Gmail ID on the dedicated Connect Mailbox page to monitor incoming mail, or inspect
               an individual raw email in the Email Scanner.
             </p>
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => onNavigate('connect-mailbox')}
-                className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
-              >
-                <MailPlus className="h-4 w-4" aria-hidden="true" />
-                Connect Gmail ID &amp; Start Monitoring
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('email-scanner')}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-5 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
-              >
-                <Search className="h-4 w-4" aria-hidden="true" />
-                Open Raw Email Scanner
-              </button>
-            </div>
             <p className="mt-6 text-xs text-slate-500 dark:text-slate-400">
               Read-Only Gmail Access · RAM-Only Processing · Zero Database · Zero External LLM
             </p>
@@ -358,4 +295,4 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       )}
     </div>
   );
-};
+}

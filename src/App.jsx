@@ -16,44 +16,25 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { ConfirmDialog } from './components/ConfirmDialog';
-import { CampaignAnalysisPage } from './pages/CampaignAnalysisPage';
-import { ConnectMailboxPage } from './pages/ConnectMailboxPage';
-import { EmailInvestigationPage } from './pages/EmailInvestigationPage';
-import { EmailScannerPage } from './pages/EmailScannerPage';
-import { LiveMonitoringPage } from './pages/LiveMonitoringPage';
-import { OverviewPage } from './pages/OverviewPage';
-import { PrivacyCentrePage } from './pages/PrivacyCentrePage';
-import { SecurityAnalyticsPage } from './pages/SecurityAnalyticsPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { ThreatIntelligencePage } from './pages/ThreatIntelligencePage';
-import * as api from './services/api';
+import { ConfirmDialog } from './components/ConfirmDialog.jsx';
+import { CampaignAnalysisPage } from './pages/CampaignAnalysisPage.jsx';
+import { ConnectMailboxPage } from './pages/ConnectMailboxPage.jsx';
+import { EmailInvestigationPage } from './pages/EmailInvestigationPage.jsx';
+import { EmailScannerPage } from './pages/EmailScannerPage.jsx';
+import { LiveMonitoringPage } from './pages/LiveMonitoringPage.jsx';
+import { OverviewPage } from './pages/OverviewPage.jsx';
+import { PrivacyCentrePage } from './pages/PrivacyCentrePage.jsx';
+import { SecurityAnalyticsPage } from './pages/SecurityAnalyticsPage.jsx';
+import { SettingsPage } from './pages/SettingsPage.jsx';
+import { ThreatIntelligencePage } from './pages/ThreatIntelligencePage.jsx';
+import * as api from './services/api.js';
 import {
   connectGmailWithGoogle,
   disconnectGmailAuth,
   initGmailAuth,
-} from './services/gmailAuth';
-import type {
-  GmailEmailSummary,
-  GmailProfileInfo,
-  InterfaceMode,
-  MonitorFolderScope,
-  MonitorStatusInfo,
-  PageId,
-  SecurityReport,
-  SensitivityLevel,
-  SessionAnalytics,
-  ThemeMode,
-  ThreatIntelCatalog,
-} from './types/security';
+} from './services/gmailAuth.js';
 
-interface NavItem {
-  id: PageId;
-  label: string;
-  icon: React.FC<{ className?: string }>;
-}
-
-const NAV_ITEMS: NavItem[] = [
+const NAV_ITEMS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'connect-mailbox', label: 'Connect Mailbox', icon: MailPlus },
   { id: 'live-monitoring', label: 'Live Monitoring', icon: Activity },
@@ -66,7 +47,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
-const PAGE_TITLES: Record<PageId, string> = {
+const PAGE_TITLES = {
   overview: 'Overview',
   'connect-mailbox': 'Connect Mailbox',
   'live-monitoring': 'Live Monitoring',
@@ -81,45 +62,45 @@ const PAGE_TITLES: Record<PageId, string> = {
 
 export default function App() {
   // Strictly React RAM state — ZERO localStorage / sessionStorage / IndexedDB usage.
-  const [activePage, setActivePage] = useState<PageId>('overview');
+  const [activePage, setActivePage] = useState('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [theme, setTheme] = useState<ThemeMode>('dark');
-  const [interfaceMode, setInterfaceMode] = useState<InterfaceMode>('beginner');
+  const [theme, setTheme] = useState('dark');
+  const [interfaceMode, setInterfaceMode] = useState('beginner');
 
   // Gmail & Monitoring state (starts cleanly disconnected with 0 user data)
   const [gmailConnected, setGmailConnected] = useState(false);
-  const [gmailProfile, setGmailProfile] = useState<GmailProfileInfo | null>(null);
-  const [monitorStatus, setMonitorStatus] = useState<MonitorStatusInfo | null>(null);
+  const [gmailProfile, setGmailProfile] = useState(null);
+  const [monitorStatus, setMonitorStatus] = useState(null);
   const [isConnecting, setIsConnecting] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
+  const [authError, setAuthError] = useState(null);
 
   // Preferences (in RAM)
-  const [folders, setFolders] = useState<MonitorFolderScope>('inbox');
-  const [sensitivity, setSensitivity] = useState<SensitivityLevel>('balanced');
+  const [folders, setFolders] = useState('inbox');
+  const [sensitivity, setSensitivity] = useState('balanced');
   const [autoScan, setAutoScan] = useState(true);
   const [ttlMinutes, setTtlMinutes] = useState(30);
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [threatIntelIndicatorLookup, setThreatIntelIndicatorLookup] = useState(true);
 
   // Session-only scan results & analytics
-  const [analytics, setAnalytics] = useState<SessionAnalytics | null>(null);
-  const [selectedReport, setSelectedReport] = useState<SecurityReport | null>(null);
-  const [threatCatalog, setThreatCatalog] = useState<ThreatIntelCatalog | null>(null);
+  const [analytics, setAnalytics] = useState(null);
+  const [selectedReport, setSelectedReport] = useState(null);
+  const [threatCatalog, setThreatCatalog] = useState(null);
 
   // Gmail Scanner state
-  const [gmailEmails, setGmailEmails] = useState<GmailEmailSummary[]>([]);
-  const [gmailNextPageToken, setGmailNextPageToken] = useState<string | null>(null);
+  const [gmailEmails, setGmailEmails] = useState([]);
+  const [gmailNextPageToken, setGmailNextPageToken] = useState(null);
   const [isLoadingGmail, setIsLoadingGmail] = useState(false);
-  const [scanningMessageId, setScanningMessageId] = useState<string | null>(null);
-  const [batchProgress, setBatchProgress] = useState<{ current: number; total: number } | null>(null);
+  const [scanningMessageId, setScanningMessageId] = useState(null);
+  const [batchProgress, setBatchProgress] = useState(null);
 
   // Dialogs & Toast notifications
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState(false);
-  const [toast, setToast] = useState<{ type: 'info' | 'success' | 'error'; message: string } | null>(null);
+  const [toast, setToast] = useState(null);
 
-  const showToast = useCallback((message: string, type: 'info' | 'success' | 'error' = 'info') => {
+  const showToast = useCallback((message, type = 'info') => {
     setToast({ message, type });
   }, []);
 
@@ -248,7 +229,7 @@ export default function App() {
     }
   };
 
-  const handleLoadGmailEmails = async (opts?: { q?: string; folder?: MonitorFolderScope; pageToken?: string | null }) => {
+  const handleLoadGmailEmails = async (opts) => {
     setIsLoadingGmail(true);
     try {
       const res = await api.fetchGmailEmails({
@@ -266,7 +247,7 @@ export default function App() {
     }
   };
 
-  const handleScanGmailEmail = async (messageId: string) => {
+  const handleScanGmailEmail = async (messageId) => {
     setScanningMessageId(messageId);
     try {
       const res = await api.scanGmailEmail(messageId, sensitivity);
@@ -280,7 +261,7 @@ export default function App() {
     }
   };
 
-  const handleScanBatch = async (messageIds: string[]) => {
+  const handleScanBatch = async (messageIds) => {
     setBatchProgress({ current: 0, total: messageIds.length });
     try {
       const res = await api.scanBatchEmails(messageIds, sensitivity);
@@ -294,7 +275,7 @@ export default function App() {
     }
   };
 
-  const handleScanRawEmail = async (rawEml: string) => {
+  const handleScanRawEmail = async (rawEml) => {
     const res = await api.scanRawEmail(rawEml, sensitivity);
     await refreshSessionData();
     setSelectedReport(res.report);
@@ -302,7 +283,7 @@ export default function App() {
     showToast(`Raw email analyzed: ${res.report.risk_score}/100 (${res.report.classification}).`, 'success');
   };
 
-  const handleSelectReport = (report: SecurityReport) => {
+  const handleSelectReport = (report) => {
     setSelectedReport(report);
     setActivePage('email-investigation');
   };
@@ -336,12 +317,7 @@ export default function App() {
     }
   };
 
-  const handleSettingsUpdate = async (patch: {
-    sensitivity?: SensitivityLevel;
-    folders?: MonitorFolderScope;
-    auto_scan?: boolean;
-    ttl_minutes?: number;
-  }) => {
+  const handleSettingsUpdate = async (patch) => {
     if (patch.sensitivity) setSensitivity(patch.sensitivity);
     if (patch.folders) setFolders(patch.folders);
     if (typeof patch.auto_scan === 'boolean') setAutoScan(patch.auto_scan);
@@ -354,7 +330,7 @@ export default function App() {
     }
   };
 
-  const navigateTo = (page: PageId) => {
+  const navigateTo = (page) => {
     setActivePage(page);
     setMobileNavOpen(false);
   };
