@@ -1,7 +1,12 @@
 import { getGmailAccessToken } from './gmailAuth.js';
+import {
+  clearApiSessionId,
+  readApiSessionId,
+  writeApiSessionId,
+} from '../utils/gmailSessionStorage.js';
 
-// Volatile RAM-only session ID — NEVER persisted to localStorage, sessionStorage, or cookies.
-let activeSessionId = null;
+// Tab-scoped session ID — cleared on Disconnect or when the browser tab closes.
+let activeSessionId = readApiSessionId();
 
 export function getActiveSessionId() {
   return activeSessionId;
@@ -9,6 +14,7 @@ export function getActiveSessionId() {
 
 export function resetClientSessionId() {
   activeSessionId = null;
+  clearApiSessionId();
 }
 
 async function apiRequest(url, options = {}) {
@@ -40,6 +46,7 @@ async function apiRequest(url, options = {}) {
   const data = await resp.json().catch(() => ({}));
   if (typeof data.session_id === 'string' && data.session_id) {
     activeSessionId = data.session_id;
+    writeApiSessionId(activeSessionId);
   }
 
   if (!resp.ok) {

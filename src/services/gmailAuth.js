@@ -6,6 +6,12 @@ import {
   signInWithPopup,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
+import {
+  clearGmailTabSession,
+  patchGmailTabSession,
+  readGmailTabSession,
+  writeGmailTabSession,
+} from '../utils/gmailSessionStorage.js';
 
 // Strictly Read-Only Gmail permission — never requests modify, send, or delete scopes.
 export const GMAIL_SCOPES = ['https://www.googleapis.com/auth/gmail.readonly'];
@@ -19,16 +25,22 @@ for (const scope of GMAIL_SCOPES) {
 }
 provider.setCustomParameters({ prompt: 'consent select_account' });
 
-// Volatile RAM-only token cache — NEVER saved to localStorage, sessionStorage, or IndexedDB.
+// Hydrate short-lived OAuth token from tab-scoped sessionStorage so page refreshes stay connected
+// while closing the tab or clicking Disconnect wipes it immediately.
 let isSigningIn = false;
-let cachedAccessToken = null;
+let cachedAccessToken = readGmailTabSession()?.accessToken || null;
 
 export function initGmailAuth(onAuthReady, onAuthSignedOut) {
   return onAuthStateChanged(auth, (user) => {
-    if (user && cachedAccessToken) {
-      onAuthReady?.(user, cachedAccessToken);
+    const stored = readGmailTabSession();
+    const token = cachedAccessToken || stored?.accessToken || null;
+
+    if (token) {
+      cachedAccessToken = token;
+      onAuthReady?.(user, token, stored);
     } else if (!isSigningIn) {
       cachedAccessToken = null;
+      clearGmailTabSession();
       onAuthSignedOut?.();
     }
   });
@@ -43,6 +55,11 @@ export async function connectGmailWithGoogle() {
       throw new Error('Google sign-in succeeded, but no Gmail read-only access token was returned.');
     }
     cachedAccessToken = credential.accessToken;
+    writeGmailTabSession({
+      accessToken: cachedAccessToken,
+      email: result.user?.email || null,
+      monitoringActive: false,
+    });
     return {
       user: result.user,
       accessToken: cachedAccessToken,
@@ -61,11 +78,27 @@ export async function connectGmailWithGoogle() {
 }
 
 export function getGmailAccessToken() {
+  if (!cachedAccessToken) {
+    cachedAccessToken = readGmailTabSession()?.accessToken || null;
+  }
   return cachedAccessToken;
+}
+
+export function updateStoredMonitoringState(monitoringActive, email) {
+  patchGmailTabSession({
+    monitoringActive: Boolean(monitoringActive),
+    ...(email ? { email } : {}),
+  });
+}
+
+export function clearExpiredGmailToken() {
+  cachedAccessToken = null;
+  clearGmailTabSession();
 }
 
 export async function disconnectGmailAuth() {
   cachedAccessToken = null;
+  clearGmailTabSession();
   try {
     await auth.signOut();
   } catch {

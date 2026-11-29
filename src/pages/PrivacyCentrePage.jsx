@@ -10,7 +10,7 @@ export function PrivacyCentrePage({ analytics, gmailConnected, onRequestClearSes
     { label: 'Permanent Email Storage', value: 'Disabled', detail: 'Zero email bodies, subjects, senders, or attachments are ever persisted.' },
     { label: 'Scan History Storage', value: 'Disabled', detail: 'Risk scores and forensic reports exist strictly during your active session.' },
     { label: 'External AI / LLM Processing', value: 'Disabled', detail: 'Zero calls to Gemini, OpenAI, or any external generative AI service.' },
-    { label: 'Local Browser Storage of Email Data', value: 'Disabled', detail: 'No localStorage, sessionStorage, or IndexedDB storage of emails, reports, or tokens.' },
+    { label: 'Local Browser Storage of Email Data', value: 'Disabled', detail: 'Zero localStorage or IndexedDB storage of emails or scan reports. Only a short-lived tab session token is kept across refreshes and wiped on Disconnect or tab close.' },
     {
       label: 'Current Session Status',
       value: `${analytics?.total_scanned ?? 0} report(s) in volatile RAM`,

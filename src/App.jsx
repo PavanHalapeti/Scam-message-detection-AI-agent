@@ -29,9 +29,11 @@ import { SettingsPage } from './pages/SettingsPage.jsx';
 import { ThreatIntelligencePage } from './pages/ThreatIntelligencePage.jsx';
 import * as api from './services/api.js';
 import {
+  clearExpiredGmailToken,
   connectGmailWithGoogle,
   disconnectGmailAuth,
   initGmailAuth,
+  updateStoredMonitoringState,
 } from './services/gmailAuth.js';
 import {
   computeSessionAnalytics,
@@ -97,6 +99,7 @@ export default function App() {
   const [gmailHistoryId, setGmailHistoryId] = useState(null);
   const sessionReportsRef = useRef([]);
   sessionReportsRef.current = sessionReports;
+  const restoredTokenRef = useRef(null);
 
   // Gmail Scanner state
   const [gmailEmails, setGmailEmails] = useState([]);
@@ -158,17 +161,60 @@ export default function App() {
     }
   }, []);
 
-  // Initial load: fetch clean empty RAM session & threat catalog (zero user data loaded)
+  // Initial load: fetch clean RAM session & restore active Gmail tab session if refreshed
   useEffect(() => {
     refreshSessionData();
+    let cancelled = false;
+
     const unsub = initGmailAuth(
-      undefined,
+      async (_user, accessToken, storedSession) => {
+        if (!accessToken || restoredTokenRef.current === accessToken) return;
+        restoredTokenRef.current = accessToken;
+        try {
+          const profile = await api.fetchGmailProfile(accessToken);
+          if (cancelled) return;
+          setGmailProfile(profile);
+          setGmailConnected(true);
+          if (profile.history_id) setGmailHistoryId(profile.history_id);
+
+          if (storedSession?.monitoringActive) {
+            try {
+              const started = await api.startMonitoring('inbox', 'balanced', accessToken);
+              if (!cancelled) {
+                if (started.history_id) setGmailHistoryId(started.history_id);
+                setMonitorStatus((prev) => ({
+                  ...(prev || {}),
+                  gmail_connected: true,
+                  gmail_email: profile.email_address,
+                  monitoring_active: true,
+                  last_sync_at: started.last_sync_at || new Date().toISOString(),
+                  health: 'Active (RAM Sync)',
+                }));
+              }
+            } catch {
+              // Keep Gmail connected even if monitoring restart fails
+            }
+          }
+          await refreshSessionData();
+        } catch {
+          if (cancelled) return;
+          restoredTokenRef.current = null;
+          clearExpiredGmailToken();
+          setGmailConnected(false);
+          setGmailProfile(null);
+        }
+      },
       () => {
+        restoredTokenRef.current = null;
         setGmailConnected(false);
         setGmailProfile(null);
       }
     );
-    return () => unsub();
+
+    return () => {
+      cancelled = true;
+      unsub();
+    };
   }, [refreshSessionData]);
 
   // Periodic automatic monitoring sync when Gmail is connected and monitoring is active
@@ -224,6 +270,7 @@ export default function App() {
     setIsConnecting(true);
     try {
       const { accessToken } = await connectGmailWithGoogle();
+      restoredTokenRef.current = accessToken;
       const profile = await api.fetchGmailProfile(accessToken);
       setGmailProfile(profile);
       setGmailConnected(true);
@@ -231,6 +278,7 @@ export default function App() {
       if (autoScan) {
         const started = await api.startMonitoring(folders, sensitivity, accessToken);
         if (started.history_id) setGmailHistoryId(started.history_id);
+        updateStoredMonitoringState(true, profile.email_address);
         setMonitorStatus((prev) => ({
           ...(prev || {}),
           gmail_connected: true,
@@ -241,10 +289,13 @@ export default function App() {
           last_sync_at: started.last_sync_at || new Date().toISOString(),
           health: 'Active (RAM Sync)',
         }));
+      } else {
+        updateStoredMonitoringState(false, profile.email_address);
       }
       await refreshSessionData();
       showToast(`Connected Gmail (${profile.email_address}) with Read-Only access.`, 'success');
     } catch (err) {
+      restoredTokenRef.current = null;
       const msg = err instanceof Error ? err.message : 'Google OAuth sign-in failed or was canceled.';
       setAuthError(msg);
       showToast(msg, 'error');
@@ -257,6 +308,7 @@ export default function App() {
     try {
       const started = await api.startMonitoring(folders, sensitivity);
       if (started.history_id) setGmailHistoryId(started.history_id);
+      updateStoredMonitoringState(true, started.gmail_email || gmailProfile?.email_address || null);
       setMonitorStatus((prev) => ({
         ...(prev || {}),
         gmail_connected: true,
@@ -277,6 +329,7 @@ export default function App() {
   const handleStopMonitoring = async () => {
     try {
       await api.stopMonitoring();
+      updateStoredMonitoringState(false);
       setMonitorStatus((prev) =>
         prev ? { ...prev, monitoring_active: false, health: 'Idle' } : prev
       );
@@ -413,6 +466,7 @@ export default function App() {
     try {
       await api.disconnectAccount();
       await disconnectGmailAuth();
+      restoredTokenRef.current = null;
       setGmailConnected(false);
       setGmailProfile(null);
       setGmailHistoryId(null);
