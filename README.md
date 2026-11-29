@@ -81,3 +81,19 @@ uvicorn backend.main:app --host 0.0.0.0 --port 8000
 2. Create a Pub/Sub topic (e.g., `projects/<PROJECT_ID>/topics/scam-detector-gmail`) and grant `serviceAccount:gmail-api-push@system.gserviceaccount.com` the **Pub/Sub Publisher** role.
 3. Create a Push Subscription targeting `https://<YOUR_DOMAIN>/api/pubsub/notifications?token=<PUBSUB_VERIFICATION_TOKEN>`.
 4. Set `GMAIL_PUBSUB_TOPIC` and `PUBSUB_VERIFICATION_TOKEN` in your server environment. Until configured, live monitoring transparently uses periodic `history.list` synchronization rather than claiming Pub/Sub push is active.
+
+---
+
+## Deploying to Vercel
+
+This project is pre-configured for single-project full-stack deployment on **Vercel**:
+- **Frontend**: Built with Vite (`npm run build`) and served from `dist/`.
+- **Backend API**: Runs natively as a Vercel Python Serverless Function at `api/index.py` (FastAPI wrapping `backend/main.py` + the 11-module rule-based Python Security Agent) with dependencies in root `requirements.txt`.
+- **Routing**: `vercel.json` routes `/api/*` to `/api/index.py` and all other paths to `/index.html`.
+
+### Deployment Steps
+1. Push this repository to GitHub (or install Vercel CLI with `npm i -g vercel` and run `vercel --prod`).
+2. In **Vercel → Add New Project**, import your repository. Vercel automatically detects `vercel.json`, `package.json`, `requirements.txt`, and `api/index.py` — no custom build overrides are required.
+3. *(Required for Gmail Sign-In)* After Vercel assigns your live domain (e.g. `your-app.vercel.app`), open **Firebase Console → Authentication → Settings → Authorized domains** and add your Vercel domain so Google Sign-In works on your deployed URL.
+4. *(Optional)* Add `SESSION_TTL_MINUTES`, `GMAIL_PUBSUB_TOPIC`, and `PUBSUB_VERIFICATION_TOKEN` in **Vercel → Project Settings → Environment Variables**.
+

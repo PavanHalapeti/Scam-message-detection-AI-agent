@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -33,6 +33,11 @@ import {
   disconnectGmailAuth,
   initGmailAuth,
 } from './services/gmailAuth.js';
+import {
+  computeSessionAnalytics,
+  extractSessionIndicators,
+  mergeSessionReports,
+} from './utils/sessionAnalytics.js';
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -83,10 +88,15 @@ export default function App() {
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [threatIntelIndicatorLookup, setThreatIntelIndicatorLookup] = useState(true);
 
-  // Session-only scan results & analytics
-  const [analytics, setAnalytics] = useState(null);
+  // Session-only scan results & analytics (strictly volatile React RAM)
+  const [serverAnalyticsMeta, setServerAnalyticsMeta] = useState(null);
+  const [sessionReports, setSessionReports] = useState([]);
+  const [sessionCampaigns, setSessionCampaigns] = useState([]);
   const [selectedReport, setSelectedReport] = useState(null);
   const [threatCatalog, setThreatCatalog] = useState(null);
+  const [gmailHistoryId, setGmailHistoryId] = useState(null);
+  const sessionReportsRef = useRef([]);
+  sessionReportsRef.current = sessionReports;
 
   // Gmail Scanner state
   const [gmailEmails, setGmailEmails] = useState([]);
@@ -127,8 +137,21 @@ export default function App() {
         api.fetchMonitorStatus(),
         api.fetchThreatIntelCatalog(),
       ]);
-      setAnalytics(an);
-      setMonitorStatus(mon);
+      setServerAnalyticsMeta(an);
+      if (Array.isArray(an?.reports) && an.reports.length > 0) {
+        setSessionReports((prev) => mergeSessionReports(prev, an.reports));
+      }
+      if (Array.isArray(an?.campaigns) && an.campaigns.length > 0) {
+        setSessionCampaigns(an.campaigns);
+      }
+      setMonitorStatus((prev) => ({
+        ...mon,
+        gmail_connected: Boolean(mon?.gmail_connected || prev?.gmail_connected),
+        gmail_email: mon?.gmail_email || prev?.gmail_email || null,
+        monitoring_active: Boolean(mon?.monitoring_active || prev?.monitoring_active),
+        last_sync_at: mon?.last_sync_at || prev?.last_sync_at || null,
+        total_processed: Math.max(Number(mon?.total_processed || 0), sessionReportsRef.current.length),
+      }));
       setThreatCatalog(ti);
     } catch {
       // Non-fatal background refresh failure
@@ -153,14 +176,30 @@ export default function App() {
     if (!gmailConnected || !monitorStatus?.monitoring_active || !autoScan) return;
     const interval = setInterval(async () => {
       try {
-        const res = await api.syncMonitoring(false);
-        if (res.new_reports.length > 0 && notificationsEnabled) {
-          showToast(
-            `${res.new_reports.length} new email(s) scanned in RAM (highest score: ${Math.max(
-              ...res.new_reports.map((r) => r.risk_score)
-            )}/100).`,
-            'info'
-          );
+        const processedIds = sessionReportsRef.current
+          .map((r) => r.message_id)
+          .filter(Boolean);
+        const res = await api.syncMonitoring(false, undefined, {
+          historyId: gmailHistoryId,
+          processedMessageIds: processedIds,
+          folders,
+          sensitivity,
+        });
+        if (res.history_id) setGmailHistoryId(res.history_id);
+        if (Array.isArray(res.new_reports) && res.new_reports.length > 0) {
+          setSessionReports((prev) => mergeSessionReports(prev, res.new_reports));
+          if (Array.isArray(res.campaigns)) setSessionCampaigns(res.campaigns);
+          if (notificationsEnabled) {
+            showToast(
+              `${res.new_reports.length} new email(s) scanned in RAM (highest score: ${Math.max(
+                ...res.new_reports.map((r) => r.risk_score)
+              )}/100).`,
+              'info'
+            );
+          }
+        }
+        if (res.last_sync_at) {
+          setMonitorStatus((prev) => (prev ? { ...prev, last_sync_at: res.last_sync_at } : prev));
         }
         await refreshSessionData();
       } catch {
@@ -168,7 +207,17 @@ export default function App() {
       }
     }, 30_000);
     return () => clearInterval(interval);
-  }, [gmailConnected, monitorStatus?.monitoring_active, autoScan, notificationsEnabled, refreshSessionData, showToast]);
+  }, [
+    gmailConnected,
+    monitorStatus?.monitoring_active,
+    autoScan,
+    notificationsEnabled,
+    gmailHistoryId,
+    folders,
+    sensitivity,
+    refreshSessionData,
+    showToast,
+  ]);
 
   const handleConnectGmail = async () => {
     setAuthError(null);
@@ -178,8 +227,20 @@ export default function App() {
       const profile = await api.fetchGmailProfile(accessToken);
       setGmailProfile(profile);
       setGmailConnected(true);
+      if (profile.history_id) setGmailHistoryId(profile.history_id);
       if (autoScan) {
-        await api.startMonitoring(folders, sensitivity, accessToken);
+        const started = await api.startMonitoring(folders, sensitivity, accessToken);
+        if (started.history_id) setGmailHistoryId(started.history_id);
+        setMonitorStatus((prev) => ({
+          ...(prev || {}),
+          gmail_connected: true,
+          gmail_email: profile.email_address,
+          monitoring_active: true,
+          folders,
+          sensitivity,
+          last_sync_at: started.last_sync_at || new Date().toISOString(),
+          health: 'Active (RAM Sync)',
+        }));
       }
       await refreshSessionData();
       showToast(`Connected Gmail (${profile.email_address}) with Read-Only access.`, 'success');
@@ -194,7 +255,18 @@ export default function App() {
 
   const handleStartMonitoring = async () => {
     try {
-      await api.startMonitoring(folders, sensitivity);
+      const started = await api.startMonitoring(folders, sensitivity);
+      if (started.history_id) setGmailHistoryId(started.history_id);
+      setMonitorStatus((prev) => ({
+        ...(prev || {}),
+        gmail_connected: true,
+        gmail_email: started.gmail_email || gmailProfile?.email_address || prev?.gmail_email || null,
+        monitoring_active: true,
+        folders,
+        sensitivity,
+        last_sync_at: started.last_sync_at || new Date().toISOString(),
+        health: 'Active (RAM Sync)',
+      }));
       await refreshSessionData();
       showToast('Live email monitoring started.', 'success');
     } catch (err) {
@@ -205,6 +277,9 @@ export default function App() {
   const handleStopMonitoring = async () => {
     try {
       await api.stopMonitoring();
+      setMonitorStatus((prev) =>
+        prev ? { ...prev, monitoring_active: false, health: 'Idle' } : prev
+      );
       await refreshSessionData();
       showToast('Live monitoring paused.', 'info');
     } catch (err) {
@@ -215,7 +290,25 @@ export default function App() {
   const handleSyncNow = async () => {
     setIsSyncing(true);
     try {
-      const res = await api.syncMonitoring(true);
+      const processedIds = sessionReportsRef.current
+        .map((r) => r.message_id)
+        .filter(Boolean);
+      const res = await api.syncMonitoring(true, undefined, {
+        historyId: gmailHistoryId,
+        processedMessageIds: processedIds,
+        folders,
+        sensitivity,
+      });
+      if (res.history_id) setGmailHistoryId(res.history_id);
+      if (Array.isArray(res.new_reports) && res.new_reports.length > 0) {
+        setSessionReports((prev) => mergeSessionReports(prev, res.new_reports));
+      }
+      if (Array.isArray(res.campaigns) && res.campaigns.length > 0) {
+        setSessionCampaigns(res.campaigns);
+      }
+      if (res.last_sync_at) {
+        setMonitorStatus((prev) => (prev ? { ...prev, last_sync_at: res.last_sync_at } : prev));
+      }
       await refreshSessionData();
       if (res.new_reports.length > 0) {
         showToast(`Scanned ${res.new_reports.length} email(s) from your mailbox.`, 'success');
@@ -251,8 +344,12 @@ export default function App() {
     setScanningMessageId(messageId);
     try {
       const res = await api.scanGmailEmail(messageId, sensitivity);
+      if (res.report) {
+        setSessionReports((prev) => mergeSessionReports(prev, [res.report]));
+        setSelectedReport(res.report);
+      }
+      if (Array.isArray(res.campaigns)) setSessionCampaigns(res.campaigns);
       await refreshSessionData();
-      setSelectedReport(res.report);
       showToast(`Email scanned: ${res.report.risk_score}/100 (${res.report.classification}).`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Email scan failed.', 'error');
@@ -266,6 +363,10 @@ export default function App() {
     try {
       const res = await api.scanBatchEmails(messageIds, sensitivity);
       setBatchProgress({ current: res.reports.length, total: messageIds.length });
+      if (Array.isArray(res.reports) && res.reports.length > 0) {
+        setSessionReports((prev) => mergeSessionReports(prev, res.reports));
+      }
+      if (Array.isArray(res.campaigns)) setSessionCampaigns(res.campaigns);
       await refreshSessionData();
       showToast(`Batch scan completed: ${res.reports.length} email(s) analyzed in RAM.`, 'success');
     } catch (err) {
@@ -277,8 +378,12 @@ export default function App() {
 
   const handleScanRawEmail = async (rawEml) => {
     const res = await api.scanRawEmail(rawEml, sensitivity);
+    if (res.report) {
+      setSessionReports((prev) => mergeSessionReports(prev, [res.report]));
+      setSelectedReport(res.report);
+    }
+    if (Array.isArray(res.campaigns)) setSessionCampaigns(res.campaigns);
     await refreshSessionData();
-    setSelectedReport(res.report);
     setActivePage('email-investigation');
     showToast(`Raw email analyzed: ${res.report.risk_score}/100 (${res.report.classification}).`, 'success');
   };
@@ -292,7 +397,10 @@ export default function App() {
     setConfirmClearOpen(false);
     try {
       await api.clearSessionData();
+      setSessionReports([]);
+      setSessionCampaigns([]);
       setSelectedReport(null);
+      setMonitorStatus((prev) => (prev ? { ...prev, total_processed: 0, new_emails_detected: 0 } : prev));
       await refreshSessionData();
       showToast('All temporary scan results, statistics, and campaigns cleared from RAM.', 'success');
     } catch (err) {
@@ -307,9 +415,25 @@ export default function App() {
       await disconnectGmailAuth();
       setGmailConnected(false);
       setGmailProfile(null);
+      setGmailHistoryId(null);
       setGmailEmails([]);
       setGmailNextPageToken(null);
+      setSessionReports([]);
+      setSessionCampaigns([]);
       setSelectedReport(null);
+      setMonitorStatus((prev) =>
+        prev
+          ? {
+              ...prev,
+              gmail_connected: false,
+              gmail_email: null,
+              monitoring_active: false,
+              total_processed: 0,
+              new_emails_detected: 0,
+              health: 'Idle',
+            }
+          : prev
+      );
       await refreshSessionData();
       showToast('Gmail disconnected and volatile session memory purged.', 'success');
     } catch (err) {
@@ -335,8 +459,41 @@ export default function App() {
     setMobileNavOpen(false);
   };
 
-  const reports = analytics?.reports || [];
-  const campaigns = analytics?.campaigns || [];
+  const analytics = useMemo(
+    () =>
+      computeSessionAnalytics(sessionReports, {
+        session_id: serverAnalyticsMeta?.session_id || null,
+        expires_at: serverAnalyticsMeta?.expires_at || null,
+        ttl_minutes: ttlMinutes,
+        monitoring_active: Boolean(monitorStatus?.monitoring_active),
+        gmail_connected: gmailConnected,
+        gmail_email: gmailProfile?.email_address || monitorStatus?.gmail_email || null,
+        last_sync_at: monitorStatus?.last_sync_at || serverAnalyticsMeta?.last_sync_at || null,
+        campaigns: sessionCampaigns,
+      }),
+    [
+      sessionReports,
+      serverAnalyticsMeta,
+      ttlMinutes,
+      monitorStatus,
+      gmailConnected,
+      gmailProfile,
+      sessionCampaigns,
+    ]
+  );
+
+  const effectiveThreatCatalog = useMemo(() => {
+    if (!threatCatalog) return null;
+    const localIndicators = extractSessionIndicators(sessionReports);
+    return {
+      ...threatCatalog,
+      session_indicators:
+        localIndicators.length > 0 ? localIndicators : threatCatalog.session_indicators || [],
+    };
+  }, [threatCatalog, sessionReports]);
+
+  const reports = analytics.reports;
+  const campaigns = analytics.campaigns;
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900 dark:bg-[#0B0F17] dark:text-slate-100">
@@ -633,7 +790,7 @@ export default function App() {
 
           {activePage === 'threat-intelligence' && (
             <ThreatIntelligencePage
-              catalog={threatCatalog}
+              catalog={effectiveThreatCatalog}
               onLookupIndicator={api.lookupThreatIndicator}
             />
           )}

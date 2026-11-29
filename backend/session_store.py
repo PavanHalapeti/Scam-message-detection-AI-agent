@@ -28,7 +28,8 @@ class EphemeralSession:
     gmail_history_id: Optional[str] = None
     watch_expiration_ms: Optional[int] = None
     monitoring_active: bool = False
-    monitor_folders: str = "inbox"  # "inbox" | "all"
+    monitor_folders: str = "inbox"  # "inbox" | "spam" | "all"
+    auto_scan: bool = True
     last_sync_at: Optional[str] = None
     new_emails_detected: int = 0
     sensitivity: str = "balanced"

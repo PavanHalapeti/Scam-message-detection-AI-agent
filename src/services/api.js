@@ -43,7 +43,13 @@ async function apiRequest(url, options = {}) {
   }
 
   if (!resp.ok) {
-    throw new Error(typeof data.error === 'string' ? data.error : `Request failed (${resp.status})`);
+    const errMsg =
+      typeof data.error === 'string'
+        ? data.error
+        : typeof data.detail === 'string'
+        ? data.detail
+        : `Request failed (${resp.status})`;
+    throw new Error(errMsg);
   }
   return data;
 }
@@ -110,10 +116,18 @@ export async function stopMonitoring() {
   });
 }
 
-export async function syncMonitoring(initialScan = false, explicitToken) {
+export async function syncMonitoring(initialScan = false, explicitToken, syncHints = {}) {
   return apiRequest('/api/monitor/sync', {
     method: 'POST',
-    body: { initial_scan: initialScan },
+    body: {
+      initial_scan: initialScan,
+      ...(syncHints.historyId ? { history_id: syncHints.historyId } : {}),
+      ...(Array.isArray(syncHints.processedMessageIds)
+        ? { processed_message_ids: syncHints.processedMessageIds.slice(0, 200) }
+        : {}),
+      ...(syncHints.folders ? { folders: syncHints.folders } : {}),
+      ...(syncHints.sensitivity ? { sensitivity: syncHints.sensitivity } : {}),
+    },
     requireGmailAuth: true,
     explicitToken,
   });

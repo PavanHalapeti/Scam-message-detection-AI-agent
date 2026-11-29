@@ -47,6 +47,14 @@ export async function connectGmailWithGoogle() {
       user: result.user,
       accessToken: cachedAccessToken,
     };
+  } catch (err) {
+    if (err?.code === 'auth/unauthorized-domain') {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'your Vercel domain';
+      throw new Error(
+        `Domain "${host}" is not authorized for Google Sign-In yet. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains.`
+      );
+    }
+    throw err;
   } finally {
     isSigningIn = false;
   }
