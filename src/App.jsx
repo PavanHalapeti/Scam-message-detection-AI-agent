@@ -744,10 +744,10 @@ export default function App() {
             </div>
             <div>
               <span className="block font-display text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100 leading-none">
-                Scam Detector
+                ScamLens
               </span>
               <span className="mt-0.5 block font-mono text-[11px] text-slate-500 dark:text-slate-400 leading-none">
-                V3.0
+                Email Security
               </span>
             </div>
           </button>
@@ -812,7 +812,7 @@ export default function App() {
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
               <span className="hidden sm:inline text-slate-400 dark:text-slate-500 whitespace-nowrap">
-                Scam Detector V3.0
+                ScamLens
               </span>
               <span className="hidden sm:inline text-slate-300 dark:text-slate-700" aria-hidden="true">
                 /

@@ -50,7 +50,7 @@ export function buildPdfFilename(report) {
     .replace(/^-+|-+$/g, '')
     .slice(0, 48);
 
-  return `scam-detector-report-${cleanId || 'session'}.pdf`;
+  return `scamlens-report-${cleanId || 'session'}.pdf`;
 }
 
 /**
@@ -123,7 +123,7 @@ export function createForensicReportPdf(report, interfaceMode = 'beginner') {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
   doc.setTextColor(255, 255, 255);
-  doc.text('SCAM DETECTOR V3.0 - EMAIL FORENSIC REPORT', PAGE_MARGIN, 11);
+  doc.text('SCAMLENS - EMAIL FORENSIC REPORT', PAGE_MARGIN, 11);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
@@ -149,7 +149,7 @@ export function createForensicReportPdf(report, interfaceMode = 'beginner') {
   doc.setTextColor(71, 85, 105);
   doc.text(
     sanitizePdfText(
-      `Generated in volatile browser memory (${new Date().toLocaleString()}). Not stored by Scam Detector V3.0.`
+      `Generated in volatile browser memory (${new Date().toLocaleString()}). Not stored by ScamLens.`
     ),
     PAGE_MARGIN + 3,
     y + 5.7
@@ -556,7 +556,7 @@ export function createForensicReportPdf(report, interfaceMode = 'beginner') {
     doc.setFontSize(7.5);
     doc.setTextColor(100, 116, 139);
     doc.text(
-      'Scam Detector V3.0 - Ephemeral Forensic Export (All URLs Defanged)',
+      'ScamLens - Ephemeral Forensic Export (All URLs Defanged)',
       PAGE_MARGIN,
       pageHeight - 6.5
     );

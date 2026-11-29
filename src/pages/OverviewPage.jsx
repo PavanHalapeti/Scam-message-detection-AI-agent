@@ -98,7 +98,7 @@ export function OverviewPage({ analytics, monitorStatus, theme, onNavigate, onSe
               No Emails Scanned in This Session Yet
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-              Scam Detector V3.0 starts with an empty memory buffer and never preloads or stores user data.
+              ScamLens starts with an empty memory buffer and never preloads or stores user data.
               Connect your Gmail ID on the dedicated Connect Mailbox page to monitor incoming mail, or inspect
               an individual raw email in the Email Scanner.
             </p>

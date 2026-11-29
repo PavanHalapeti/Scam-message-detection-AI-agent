@@ -93,8 +93,8 @@ export function filterReports(reports, filters) {
 
 export function formatReportForClipboard(report) {
   const lines = [
-    `SCAM DETECTOR V3.0 — EPHEMERAL FORENSIC REPORT (${report.report_id})`,
-    `Note: Session-only export. Not stored by Scam Detector V3.0.`,
+    `SCAMLENS — EPHEMERAL FORENSIC REPORT (${report.report_id})`,
+    `Note: Session-only export. Not stored by ScamLens.`,
     `----------------------------------------------------------------`,
     `Risk Score: ${report.risk_score}/100 (${report.classification})`,
     `Disclaimer: ${report.score_disclaimer}`,

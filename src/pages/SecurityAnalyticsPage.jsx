@@ -116,7 +116,7 @@ export function SecurityAnalyticsPage({ analytics, theme, onNavigate }) {
             No Session Analytics Data Yet
           </h2>
           <p className="mt-1.5 max-w-md mx-auto text-xs text-slate-500 dark:text-slate-400">
-            Scam Detector V3.0 never fabricates production charts or statistics. Connect your Gmail ID or scan raw emails to populate real-time session analytics.
+            ScamLens never fabricates production charts or statistics. Connect your Gmail ID or scan raw emails to populate real-time session analytics.
           </p>
           <button
             type="button"

@@ -346,7 +346,7 @@ async function createServer() {
   app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
-      product: 'Scam Detector V3.0',
+      product: 'ScamLens',
       engine: 'Python Rule-Based Security Agent',
       database: 'disabled',
       permanent_storage: 'disabled',
@@ -998,11 +998,11 @@ async function createServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Scam Detector V3.0 running on http://0.0.0.0:${PORT} (RAM-only mode, Python agent active)`);
+    console.log(`ScamLens running on http://0.0.0.0:${PORT} (RAM-only mode, Python agent active)`);
   });
 }
 
 createServer().catch((err) => {
-  console.error('Failed to start Scam Detector V3.0 server:', err);
+  console.error('Failed to start ScamLens server:', err);
   process.exit(1);
 });

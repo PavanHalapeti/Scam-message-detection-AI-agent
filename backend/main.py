@@ -40,7 +40,7 @@ GMAIL_API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me"
 MESSAGE_ID_RE = re.compile(r"^[a-zA-Z0-9_\-]{4,128}$")
 
 app = FastAPI(
-    title="Scam Detector V3.0 Security API",
+    title="ScamLens Security API",
     version="3.0.0",
     description="Zero-permanent-storage Gmail security monitoring & forensic investigation API.",
 )
@@ -299,7 +299,7 @@ async def _gmail_request(token: str, method: str, path: str, params: Optional[Di
 async def health() -> Dict[str, Any]:
     return {
         "status": "ok",
-        "product": "Scam Detector V3.0",
+        "product": "ScamLens",
         "engine": "Python Rule-Based Security Agent",
         "v2_adapter_mode": security_agent.v2_adapter.mode,
         "database": "disabled",

@@ -98,7 +98,7 @@ export function ConnectMailboxPage({
             {!gmailConnected ? (
               <div className="py-6 space-y-5">
                 <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                  Sign in with the Gmail ID you want Scam Detector V3.0 to monitor. Your access token stays
+                  Sign in with the Gmail ID you want ScamLens to monitor. Your access token stays
                   exclusively inside browser RAM for this session and is discarded as soon as you disconnect or
                   close the tab.
                 </p>

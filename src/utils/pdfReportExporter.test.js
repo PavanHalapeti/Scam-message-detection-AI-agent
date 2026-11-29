@@ -116,10 +116,10 @@ const SAMPLE_HIGH_RISK_REPORT = {
 test('buildPdfFilename sanitizes report_id and produces a .pdf filename', () => {
   assert.equal(
     buildPdfFilename({ report_id: 'RPT-2026/001 Unsafe Name!' }),
-    'scam-detector-report-rpt-2026-001-unsafe-name.pdf'
+    'scamlens-report-rpt-2026-001-unsafe-name.pdf'
   );
-  assert.equal(buildPdfFilename({}), 'scam-detector-report-forensic-report.pdf');
-  assert.equal(buildPdfFilename(null), 'scam-detector-report-forensic-report.pdf');
+  assert.equal(buildPdfFilename({}), 'scamlens-report-forensic-report.pdf');
+  assert.equal(buildPdfFilename(null), 'scamlens-report-forensic-report.pdf');
 });
 
 test('sanitizePdfText normalizes smart punctuation into WinAnsi-safe ASCII', () => {
