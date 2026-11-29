@@ -150,7 +150,23 @@ async function gmailFetchJson(token, endpointPath, options) {
     throw err;
   }
   if (resp.status === 403) {
-    const err = new Error('Gmail permission denied or API quota exceeded. Verify read-only Gmail access.');
+    let googleMsg = '';
+    let googleReason = '';
+    try {
+      const payload = await resp.json();
+      googleMsg = String(payload?.error?.message || '');
+      googleReason = String(payload?.error?.errors?.[0]?.reason || '');
+    } catch {
+      // ignore non-JSON body
+    }
+    const lower = googleMsg.toLowerCase();
+    let msg = googleMsg ? `Gmail API 403: ${googleMsg}` : 'Gmail permission denied or API quota exceeded. Verify read-only Gmail access.';
+    if (googleReason === 'accessNotConfigured' || lower.includes('has not been used in project') || lower.includes('it is disabled')) {
+      msg = 'Gmail API is disabled in your Google Cloud project. Enable Gmail API in Google Cloud Console and retry in 1 minute.';
+    } else if (googleReason === 'insufficientPermissions' || lower.includes('insufficient authentication scopes')) {
+      msg = "Gmail read-only permission was not checked on Google's consent screen. Reconnect Gmail and tick 'View your email messages and settings'.";
+    }
+    const err = new Error(msg);
     err.status = 403;
     throw err;
   }

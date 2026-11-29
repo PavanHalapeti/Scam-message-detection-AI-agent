@@ -17,7 +17,7 @@ const provider = new GoogleAuthProvider();
 for (const scope of GMAIL_SCOPES) {
   provider.addScope(scope);
 }
-provider.setCustomParameters({ prompt: 'select_account' });
+provider.setCustomParameters({ prompt: 'consent select_account' });
 
 // Volatile RAM-only token cache — NEVER saved to localStorage, sessionStorage, or IndexedDB.
 let isSigningIn = false;

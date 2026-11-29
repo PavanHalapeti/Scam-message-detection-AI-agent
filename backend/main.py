@@ -264,7 +264,30 @@ async def _gmail_request(token: str, method: str, path: str, params: Optional[Di
     if resp.status_code == 401:
         raise HTTPException(status_code=401, detail="Gmail access token expired or revoked. Please reconnect Gmail.")
     if resp.status_code == 403:
-        raise HTTPException(status_code=403, detail="Insufficient Gmail permissions or API rate limit reached.")
+        google_msg = ""
+        google_reason = ""
+        try:
+            err_payload = resp.json().get("error") or {}
+            google_msg = str(err_payload.get("message") or "")
+            errors_list = err_payload.get("errors") or []
+            if errors_list and isinstance(errors_list[0], dict):
+                google_reason = str(errors_list[0].get("reason") or "")
+        except Exception:
+            pass
+
+        lower_msg = google_msg.lower()
+        if google_reason == "accessNotConfigured" or "has not been used in project" in lower_msg or "it is disabled" in lower_msg:
+            raise HTTPException(
+                status_code=403,
+                detail="Gmail API is disabled in your Google Cloud project. Enable Gmail API in Google Cloud Console and retry in 1 minute.",
+            )
+        if google_reason == "insufficientPermissions" or "insufficient authentication scopes" in lower_msg:
+            raise HTTPException(
+                status_code=403,
+                detail="Gmail read-only permission was not checked on Google's consent screen. Reconnect Gmail and tick 'View your email messages and settings'.",
+            )
+        detail = f"Gmail API 403: {google_msg}" if google_msg else "Insufficient Gmail permissions or API rate limit reached."
+        raise HTTPException(status_code=403, detail=detail)
     if resp.status_code == 429:
         raise HTTPException(status_code=429, detail="Gmail API rate limit exceeded. Please retry shortly.")
     if resp.status_code >= 400:
