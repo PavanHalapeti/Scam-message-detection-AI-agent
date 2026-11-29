@@ -81,6 +81,15 @@ export async function fetchGmailEmails(params) {
   return apiRequest(`/api/gmail/emails?${qs.toString()}`, { requireGmailAuth: true });
 }
 
+export async function fetchGmailMessageIds(params = {}) {
+  const qs = new URLSearchParams();
+  if (params.q) qs.set('q', params.q);
+  if (params.folder) qs.set('folder', params.folder);
+  if (params.pageToken) qs.set('page_token', params.pageToken);
+  if (params.maxResults) qs.set('max_results', String(params.maxResults));
+  return apiRequest(`/api/gmail/message-ids?${qs.toString()}`, { requireGmailAuth: true });
+}
+
 export async function scanGmailEmail(messageId, sensitivity) {
   return apiRequest(`/api/scan/email/${encodeURIComponent(messageId)}`, {
     method: 'POST',

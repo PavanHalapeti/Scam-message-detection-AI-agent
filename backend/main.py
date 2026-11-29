@@ -462,6 +462,42 @@ async def list_gmail_emails(
     }
 
 
+@app.get("/api/gmail/message-ids")
+async def list_gmail_message_ids(
+    q: str = Query(default="", max_length=200),
+    folder: str = Query(default="all"),
+    page_token: Optional[str] = Query(default=None),
+    max_results: int = Query(default=500, ge=1, le=500),
+    token: str = Depends(_extract_bearer_token),
+    sess: EphemeralSession = Depends(_get_or_create_session),
+) -> Dict[str, Any]:
+    params: Dict[str, Any] = {"maxResults": max_results}
+    if q:
+        params["q"] = q
+    if page_token:
+        params["pageToken"] = page_token
+    if folder == "inbox":
+        params["labelIds"] = "INBOX"
+    elif folder == "spam":
+        params["labelIds"] = "SPAM"
+        params["includeSpamTrash"] = "true"
+    elif folder == "all":
+        params["includeSpamTrash"] = "true"
+
+    listing = await _gmail_request(token, "GET", "/messages", params=params)
+    message_ids = [
+        str(m.get("id", ""))
+        for m in (listing.get("messages") or [])
+        if MESSAGE_ID_RE.match(str(m.get("id", "")))
+    ]
+    return {
+        "session_id": sess.session_id,
+        "message_ids": message_ids,
+        "next_page_token": listing.get("nextPageToken"),
+        "result_size_estimate": listing.get("resultSizeEstimate", len(message_ids)),
+    }
+
+
 @app.get("/api/gmail/email/{message_id}")
 async def get_gmail_email_metadata(
     message_id: str,
@@ -516,21 +552,33 @@ async def scan_batch(
 ) -> Dict[str, Any]:
     reports: List[Dict[str, Any]] = []
     errors: List[Dict[str, str]] = []
-    for mid in req.message_ids[:20]:
+    semaphore = asyncio.Semaphore(5)
+
+    async def _fetch_and_analyze(mid: str) -> Dict[str, Any]:
         if not MESSAGE_ID_RE.match(mid):
-            errors.append({"message_id": mid, "error": "Invalid message ID"})
-            continue
-        try:
-            full_msg = await _gmail_request(token, "GET", f"/messages/{mid}", params={"format": "full"})
-            parsed = parse_gmail_api_message(full_msg, source="live_gmail")
-            report = security_agent.analyze_email(parsed, sensitivity=req.sensitivity)
+            return {"ok": False, "message_id": mid, "error": "Invalid message ID"}
+        async with semaphore:
+            try:
+                full_msg = await _gmail_request(token, "GET", f"/messages/{mid}", params={"format": "full"})
+                parsed = parse_gmail_api_message(full_msg, source="live_gmail")
+                report = security_agent.analyze_email(parsed, sensitivity=req.sensitivity)
+                return {"ok": True, "message_id": mid, "report": report}
+            except HTTPException as exc:
+                return {"ok": False, "message_id": mid, "error": str(exc.detail), "status": exc.status_code}
+            except Exception as exc:
+                return {"ok": False, "message_id": mid, "error": str(exc)}
+
+    results = await asyncio.gather(*[_fetch_and_analyze(mid) for mid in req.message_ids[:25]])
+    for item in results:
+        if item.get("ok"):
+            report = item["report"]
             rid = str(report["report_id"])
             sess.reports[rid] = report
             sess.report_order = [rid, *[x for x in sess.report_order if x != rid]]
-            sess.processed_message_ids.add(mid)
+            sess.processed_message_ids.add(item["message_id"])
             reports.append(report)
-        except Exception as exc:
-            errors.append({"message_id": mid, "error": str(exc)})
+        else:
+            errors.append({"message_id": item["message_id"], "error": str(item.get("error") or "Scan error")})
 
     sess.campaigns = detect_campaigns(list(sess.reports.values()))
     return {"session_id": sess.session_id, "reports": reports, "errors": errors, "campaigns": sess.campaigns}
@@ -662,7 +710,7 @@ async def monitor_sync(
             sess.gmail_history_id = str(profile.get("historyId")) if profile.get("historyId") else None
 
     if not candidate_ids and payload.initial_scan:
-        params: Dict[str, Any] = {"maxResults": 5}
+        params: Dict[str, Any] = {"maxResults": 15}
         if sess.monitor_folders == "inbox":
             params["labelIds"] = "INBOX"
         elif sess.monitor_folders == "spam":
@@ -676,7 +724,7 @@ async def monitor_sync(
             if mid and MESSAGE_ID_RE.match(mid) and mid not in known_processed:
                 candidate_ids.append(mid)
 
-    unique_ids = list(dict.fromkeys(candidate_ids))[:5]
+    unique_ids = list(dict.fromkeys(candidate_ids))[:15]
     new_reports: List[Dict[str, Any]] = []
     for mid in unique_ids:
         full_msg = await _gmail_request(token, "GET", f"/messages/{mid}", params={"format": "full"})

@@ -40,6 +40,11 @@ import {
   extractSessionIndicators,
   mergeSessionReports,
 } from './utils/sessionAnalytics.js';
+import {
+  chunkArray,
+  computeScanPercent,
+  dedupeUnscannedIds,
+} from './utils/batchScanHelpers.js';
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -107,6 +112,8 @@ export default function App() {
   const [isLoadingGmail, setIsLoadingGmail] = useState(false);
   const [scanningMessageId, setScanningMessageId] = useState(null);
   const [batchProgress, setBatchProgress] = useState(null);
+  const [fullScanProgress, setFullScanProgress] = useState(null);
+  const fullScanCancelRef = useRef(false);
 
   // Dialogs & Toast notifications
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
@@ -412,20 +419,177 @@ export default function App() {
   };
 
   const handleScanBatch = async (messageIds) => {
+    const chunks = chunkArray(messageIds, 10);
     setBatchProgress({ current: 0, total: messageIds.length });
+    let totalScanned = 0;
     try {
-      const res = await api.scanBatchEmails(messageIds, sensitivity);
-      setBatchProgress({ current: res.reports.length, total: messageIds.length });
-      if (Array.isArray(res.reports) && res.reports.length > 0) {
-        setSessionReports((prev) => mergeSessionReports(prev, res.reports));
+      for (const chunk of chunks) {
+        const res = await api.scanBatchEmails(chunk, sensitivity);
+        const batchReports = Array.isArray(res.reports) ? res.reports : [];
+        totalScanned += batchReports.length;
+        setBatchProgress({ current: totalScanned, total: messageIds.length });
+        if (batchReports.length > 0) {
+          setSessionReports((prev) => mergeSessionReports(prev, batchReports));
+        }
+        if (Array.isArray(res.campaigns)) setSessionCampaigns(res.campaigns);
       }
-      if (Array.isArray(res.campaigns)) setSessionCampaigns(res.campaigns);
       await refreshSessionData();
-      showToast(`Batch scan completed: ${res.reports.length} email(s) analyzed in RAM.`, 'success');
+      showToast(`Batch scan completed: ${totalScanned} email(s) analyzed in RAM.`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Batch scan failed.', 'error');
     } finally {
       setBatchProgress(null);
+    }
+  };
+
+  const handleStopFullScan = () => {
+    fullScanCancelRef.current = true;
+  };
+
+  const handleScanAllMailboxEmails = async (opts = {}) => {
+    if (!gmailConnected) {
+      showToast('Connect your Gmail account first to scan all emails.', 'error');
+      return;
+    }
+    if (fullScanProgress) return;
+
+    const targetFolder = opts.folder || 'all';
+    const targetQuery = opts.q || '';
+    fullScanCancelRef.current = false;
+
+    setFullScanProgress({
+      phase: 'listing',
+      scanned: 0,
+      total: 0,
+      failed: 0,
+      folder: targetFolder,
+    });
+
+    try {
+      // Step 1: Collect every message ID in the mailbox via paginated lightweight ID listing
+      const collectedIds = [];
+      let pageToken = null;
+      let pageCount = 0;
+      const MAX_PAGES = 20; // Up to 10,000 message IDs
+
+      do {
+        if (fullScanCancelRef.current) break;
+        const pageRes = await api.fetchGmailMessageIds({
+          folder: targetFolder,
+          q: targetQuery,
+          pageToken,
+          maxResults: 500,
+        });
+        if (Array.isArray(pageRes.message_ids)) {
+          collectedIds.push(...pageRes.message_ids);
+        }
+        pageToken = pageRes.next_page_token || null;
+        pageCount += 1;
+        setFullScanProgress({
+          phase: 'listing',
+          scanned: 0,
+          total: collectedIds.length,
+          failed: 0,
+          folder: targetFolder,
+        });
+      } while (pageToken && pageCount < MAX_PAGES);
+
+      if (fullScanCancelRef.current) {
+        showToast('Full mailbox scan stopped.', 'info');
+        return;
+      }
+
+      const alreadyScannedIds = sessionReportsRef.current
+        .map((r) => r.message_id)
+        .filter(Boolean);
+      const unscannedIds = dedupeUnscannedIds(collectedIds, alreadyScannedIds);
+
+      if (unscannedIds.length === 0) {
+        showToast(
+          collectedIds.length > 0
+            ? `All ${collectedIds.length.toLocaleString()} emails in this mailbox have already been scanned in this RAM session.`
+            : 'No emails found in the selected Gmail folder.',
+          'info'
+        );
+        return;
+      }
+
+      // Step 2: Scan unscanned IDs in fast serverless-safe chunks of 10
+      const chunks = chunkArray(unscannedIds, 10);
+      let scannedCount = 0;
+      let failedCount = 0;
+
+      setFullScanProgress({
+        phase: 'scanning',
+        scanned: 0,
+        total: unscannedIds.length,
+        failed: 0,
+        folder: targetFolder,
+      });
+
+      for (const chunk of chunks) {
+        if (fullScanCancelRef.current) break;
+        let res = null;
+        try {
+          res = await api.scanBatchEmails(chunk, sensitivity);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '';
+          if (msg.includes('429') || msg.toLowerCase().includes('rate limit')) {
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            if (fullScanCancelRef.current) break;
+            try {
+              res = await api.scanBatchEmails(chunk, sensitivity);
+            } catch {
+              failedCount += chunk.length;
+            }
+          } else if (msg.includes('401') || msg.toLowerCase().includes('expired')) {
+            throw err;
+          } else {
+            failedCount += chunk.length;
+          }
+        }
+
+        if (res) {
+          const batchReports = Array.isArray(res.reports) ? res.reports : [];
+          const batchErrors = Array.isArray(res.errors) ? res.errors : [];
+          scannedCount += batchReports.length;
+          failedCount += batchErrors.length;
+          if (batchReports.length > 0) {
+            setSessionReports((prev) => mergeSessionReports(prev, batchReports));
+          }
+          if (Array.isArray(res.campaigns)) {
+            setSessionCampaigns(res.campaigns);
+          }
+        }
+
+        setFullScanProgress({
+          phase: 'scanning',
+          scanned: scannedCount,
+          total: unscannedIds.length,
+          failed: failedCount,
+          folder: targetFolder,
+        });
+      }
+
+      await refreshSessionData();
+      if (fullScanCancelRef.current) {
+        showToast(
+          `Full scan paused after analyzing ${scannedCount.toLocaleString()} of ${unscannedIds.length.toLocaleString()} email(s) in RAM.`,
+          'info'
+        );
+      } else {
+        showToast(
+          `Mailbox scan complete: ${scannedCount.toLocaleString()} email(s) analyzed in RAM${
+            failedCount > 0 ? ` (${failedCount} skipped)` : ''
+          }.`,
+          'success'
+        );
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Full mailbox scan failed.', 'error');
+    } finally {
+      fullScanCancelRef.current = false;
+      setFullScanProgress(null);
     }
   };
 
@@ -448,6 +612,7 @@ export default function App() {
 
   const handleConfirmClearSession = async () => {
     setConfirmClearOpen(false);
+    fullScanCancelRef.current = true;
     try {
       await api.clearSessionData();
       setSessionReports([]);
@@ -463,6 +628,7 @@ export default function App() {
 
   const handleConfirmDisconnect = async () => {
     setConfirmDisconnectOpen(false);
+    fullScanCancelRef.current = true;
     try {
       await api.disconnectAccount();
       await disconnectGmailAuth();
@@ -761,6 +927,44 @@ export default function App() {
           </div>
         )}
 
+        {/* Global Full-Mailbox Scan Progress Banner */}
+        {fullScanProgress && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mx-4 mt-4 lg:mx-8 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/90 dark:bg-blue-950/40 px-4 py-3 text-xs text-blue-900 dark:text-blue-200 space-y-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="font-medium">
+                {fullScanProgress.phase === 'listing'
+                  ? `Indexing mailbox messages (${fullScanProgress.total.toLocaleString()} found so far)...`
+                  : `Scanning all mailbox emails in RAM: ${fullScanProgress.scanned.toLocaleString()} / ${fullScanProgress.total.toLocaleString()} (${computeScanPercent(
+                      fullScanProgress.scanned,
+                      fullScanProgress.total
+                    )}%)`}
+              </div>
+              <button
+                type="button"
+                onClick={handleStopFullScan}
+                className="rounded-md border border-blue-300 dark:border-blue-700 bg-white dark:bg-slate-900 px-3 py-1 text-xs font-semibold text-blue-800 dark:text-blue-200 hover:bg-blue-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                Stop Scan
+              </button>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-blue-200 dark:bg-blue-950">
+              <div
+                className="h-full bg-blue-600 dark:bg-blue-400 transition-all duration-300"
+                style={{
+                  width:
+                    fullScanProgress.phase === 'listing'
+                      ? '15%'
+                      : `${computeScanPercent(fullScanProgress.scanned, fullScanProgress.total)}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
         {/* Main Viewport */}
         <main className="flex-1 p-4 lg:p-8 max-w-[1440px] w-full mx-auto">
           {activePage === 'overview' && (
@@ -780,6 +984,8 @@ export default function App() {
               monitorStatus={monitorStatus}
               isConnecting={isConnecting}
               isSyncing={isSyncing}
+              fullScanProgress={fullScanProgress}
+              scannedCount={reports.length}
               folders={folders}
               sensitivity={sensitivity}
               autoScan={autoScan}
@@ -789,6 +995,8 @@ export default function App() {
               onStartMonitoring={handleStartMonitoring}
               onStopMonitoring={handleStopMonitoring}
               onSyncNow={handleSyncNow}
+              onScanAllEmails={() => handleScanAllMailboxEmails({ folder: 'all' })}
+              onStopFullScan={handleStopFullScan}
               onDisconnect={() => setConfirmDisconnectOpen(true)}
               onChangeFolders={(f) => handleSettingsUpdate({ folders: f })}
               onChangeSensitivity={(s) => handleSettingsUpdate({ sensitivity: s })}
@@ -803,9 +1011,12 @@ export default function App() {
               monitorStatus={monitorStatus}
               reports={reports}
               isSyncing={isSyncing}
+              fullScanProgress={fullScanProgress}
               onStartMonitoring={handleStartMonitoring}
               onStopMonitoring={handleStopMonitoring}
               onSyncNow={handleSyncNow}
+              onScanAllEmails={() => handleScanAllMailboxEmails({ folder: 'all' })}
+              onStopFullScan={handleStopFullScan}
               onSelectReport={handleSelectReport}
               onNavigate={navigateTo}
             />
@@ -820,11 +1031,14 @@ export default function App() {
               isLoadingGmail={isLoadingGmail}
               scanningMessageId={scanningMessageId}
               batchProgress={batchProgress}
+              fullScanProgress={fullScanProgress}
               sensitivity={sensitivity}
               folders={folders}
               onLoadGmailEmails={handleLoadGmailEmails}
               onScanGmailEmail={handleScanGmailEmail}
               onScanBatch={handleScanBatch}
+              onScanAllEmails={handleScanAllMailboxEmails}
+              onStopFullScan={handleStopFullScan}
               onScanRawEmail={handleScanRawEmail}
               onSelectReport={handleSelectReport}
               onRequestClearSession={() => setConfirmClearOpen(true)}

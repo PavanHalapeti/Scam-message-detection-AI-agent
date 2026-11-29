@@ -462,6 +462,47 @@ async function createServer() {
     }
   });
 
+  app.get('/api/gmail/message-ids', async (req, res) => {
+    const token = extractBearerToken(req);
+    if (!token) {
+      res.status(401).json({ error: 'Gmail account is not connected.' });
+      return;
+    }
+    const session = getOrCreateSession(req);
+    const q = String(req.query.q || '').slice(0, 200);
+    const folder = String(req.query.folder || 'all');
+    const pageToken = String(req.query.page_token || '');
+    const maxResults = Math.min(500, Math.max(1, Number(req.query.max_results || 500)));
+
+    const params = new URLSearchParams({ maxResults: String(maxResults) });
+    if (q) params.set('q', q);
+    if (pageToken) params.set('pageToken', pageToken);
+    if (folder === 'inbox') {
+      params.set('labelIds', 'INBOX');
+    } else if (folder === 'spam') {
+      params.set('labelIds', 'SPAM');
+      params.set('includeSpamTrash', 'true');
+    } else if (folder === 'all') {
+      params.set('includeSpamTrash', 'true');
+    }
+
+    try {
+      const listing = await gmailFetchJson(token, `/messages?${params.toString()}`);
+      const messageIds = (listing.messages || [])
+        .map((m) => String(m.id || ''))
+        .filter((id) => MESSAGE_ID_RE.test(id));
+      res.json({
+        session_id: session.sessionId,
+        message_ids: messageIds,
+        next_page_token: listing.nextPageToken ? String(listing.nextPageToken) : null,
+        result_size_estimate: Number(listing.resultSizeEstimate || messageIds.length),
+      });
+    } catch (err) {
+      const status = err?.status || 500;
+      res.status(status).json({ error: err instanceof Error ? err.message : 'Failed to list Gmail message IDs.' });
+    }
+  });
+
   app.get('/api/gmail/email/:messageId', async (req, res) => {
     const token = extractBearerToken(req);
     if (!token) {
@@ -541,32 +582,57 @@ async function createServer() {
       return;
     }
     const session = getOrCreateSession(req);
-    const messageIds = Array.isArray(req.body?.message_ids) ? req.body.message_ids.slice(0, 20) : [];
+    const messageIds = Array.isArray(req.body?.message_ids) ? req.body.message_ids.slice(0, 25) : [];
     const sensitivity = String(req.body?.sensitivity || session.sensitivity || 'balanced');
 
     const reports = [];
     const errors = [];
+    const fetchedPayloads = [];
 
-    for (const mid of messageIds) {
-      if (!MESSAGE_ID_RE.test(String(mid))) {
-        errors.push({ message_id: String(mid), error: 'Invalid message ID' });
-        continue;
+    // Fetch Gmail messages concurrently in waves of 5 to respect Gmail rate limits
+    for (let i = 0; i < messageIds.length; i += 5) {
+      const wave = messageIds.slice(i, i + 5);
+      const waveResults = await Promise.all(
+        wave.map(async (rawMid) => {
+          const mid = String(rawMid);
+          if (!MESSAGE_ID_RE.test(mid)) {
+            return { ok: false, message_id: mid, error: 'Invalid message ID' };
+          }
+          try {
+            const fullMsg = await gmailFetchJson(token, `/messages/${mid}?format=full`);
+            return { ok: true, message_id: mid, fullMsg };
+          } catch (err) {
+            return { ok: false, message_id: mid, error: err instanceof Error ? err.message : 'Fetch error' };
+          }
+        })
+      );
+      for (const item of waveResults) {
+        if (item.ok) {
+          fetchedPayloads.push(item);
+        } else {
+          errors.push({ message_id: item.message_id, error: item.error });
+        }
       }
+    }
+
+    if (fetchedPayloads.length > 0) {
       try {
-        const fullMsg = await gmailFetchJson(token, `/messages/${mid}?format=full`);
         const pyRes = await runPythonAgent({
-          command: 'analyze',
+          command: 'analyze_batch',
           sensitivity,
-          email: { gmail_payload: fullMsg, source: 'live_gmail' },
+          emails: fetchedPayloads.map((p) => ({ gmail_payload: p.fullMsg, source: 'live_gmail' })),
         });
-        const report = pyRes.report;
-        const reportId = String(report.report_id);
-        session.reports.set(reportId, report);
-        session.reportOrder = [reportId, ...session.reportOrder.filter((id) => id !== reportId)];
-        session.processedMessageIds.add(mid);
-        reports.push(report);
+        for (const report of pyRes.reports || []) {
+          const reportId = String(report.report_id);
+          session.reports.set(reportId, report);
+          session.reportOrder = [reportId, ...session.reportOrder.filter((id) => id !== reportId)];
+          if (report.message_id) session.processedMessageIds.add(String(report.message_id));
+          reports.push(report);
+        }
       } catch (err) {
-        errors.push({ message_id: mid, error: err instanceof Error ? err.message : 'Scan error' });
+        for (const p of fetchedPayloads) {
+          errors.push({ message_id: p.message_id, error: err instanceof Error ? err.message : 'Scan error' });
+        }
       }
     }
 
@@ -725,17 +791,17 @@ async function createServer() {
         }
       }
 
-      // If initial sync or explicit fetchRecent requested, scan up to 5 recent unread/unscanned messages
+      // If initial sync or explicit fetchRecent requested, scan up to 15 recent unscanned messages
       if (candidateIds.length === 0 && req.body?.initial_scan === true) {
         const labelParam = session.monitorFolders === 'inbox' ? '&labelIds=INBOX' : '&includeSpamTrash=true';
-        const recent = await gmailFetchJson(token, `/messages?maxResults=5${labelParam}`);
+        const recent = await gmailFetchJson(token, `/messages?maxResults=15${labelParam}`);
         const msgs = recent.messages || [];
         candidateIds = msgs
           .map((m) => String(m.id || ''))
           .filter((id) => MESSAGE_ID_RE.test(id) && !session.processedMessageIds.has(id));
       }
 
-      const uniqueIds = [...new Set(candidateIds)].slice(0, 5);
+      const uniqueIds = [...new Set(candidateIds)].slice(0, 15);
       for (const mid of uniqueIds) {
         const fullMsg = await gmailFetchJson(token, `/messages/${mid}?format=full`);
         const pyRes = await runPythonAgent({

@@ -21,6 +21,8 @@ export function ConnectMailboxPage({
   monitorStatus,
   isConnecting,
   isSyncing,
+  fullScanProgress,
+  scannedCount = 0,
   folders,
   sensitivity,
   autoScan,
@@ -30,6 +32,8 @@ export function ConnectMailboxPage({
   onStartMonitoring,
   onStopMonitoring,
   onSyncNow,
+  onScanAllEmails,
+  onStopFullScan,
   onDisconnect,
   onChangeFolders,
   onChangeSensitivity,
@@ -157,7 +161,7 @@ export function ConnectMailboxPage({
                   <div>
                     <dt className="text-xs text-slate-500 dark:text-slate-400">Scanned This Session</dt>
                     <dd className="mt-1 font-mono text-lg font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                      {monitorStatus?.total_processed ?? 0}
+                      {Math.max(monitorStatus?.total_processed ?? 0, scannedCount).toLocaleString()}
                     </dd>
                   </div>
                   <div>
@@ -195,14 +199,36 @@ export function ConnectMailboxPage({
                     </button>
                   )}
 
+                  {fullScanProgress ? (
+                    <button
+                      type="button"
+                      onClick={onStopFullScan}
+                      className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <Pause className="h-4 w-4" aria-hidden="true" />
+                      Stop Scan ({fullScanProgress.scanned}/{fullScanProgress.total || '...'})
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onScanAllEmails}
+                      disabled={isSyncing}
+                      className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                    >
+                      <Mail className="h-4 w-4" aria-hidden="true" />
+                      Scan All Emails
+                      {gmailProfile?.messages_total ? ` (${gmailProfile.messages_total.toLocaleString()})` : ''}
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={onSyncNow}
-                    disabled={isSyncing}
+                    disabled={isSyncing || Boolean(fullScanProgress)}
                     className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     <RefreshCw className={`h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
-                    {isSyncing ? 'Syncing Inbox...' : 'Sync & Scan Latest Mail'}
+                    {isSyncing ? 'Syncing Inbox...' : 'Sync Latest Mail'}
                   </button>
 
                   <button

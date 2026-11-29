@@ -20,10 +20,13 @@ export function EmailScannerPage({
   isLoadingGmail,
   scanningMessageId,
   batchProgress,
+  fullScanProgress,
   folders,
   onLoadGmailEmails,
   onScanGmailEmail,
   onScanBatch,
+  onScanAllEmails,
+  onStopFullScan,
   onScanRawEmail,
   onSelectReport,
   onRequestClearSession,
@@ -222,6 +225,26 @@ export function EmailScannerPage({
                   Fetch Emails
                 </button>
 
+                {fullScanProgress ? (
+                  <button
+                    type="button"
+                    onClick={onStopFullScan}
+                    className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-amber-700 transition-colors whitespace-nowrap"
+                  >
+                    Stop Full Scan
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onScanAllEmails({ folder: gmailFolder, q: gmailQuery })}
+                    disabled={Boolean(batchProgress)}
+                    className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <Play className="h-4 w-4" aria-hidden="true" />
+                    Scan All Mail
+                  </button>
+                )}
+
                 {selectedIds.length > 0 && (
                   <button
                     type="button"
@@ -229,8 +252,8 @@ export function EmailScannerPage({
                       onScanBatch(selectedIds);
                       setSelectedIds([]);
                     }}
-                    disabled={Boolean(batchProgress)}
-                    className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors whitespace-nowrap"
+                    disabled={Boolean(batchProgress) || Boolean(fullScanProgress)}
+                    className="inline-flex items-center gap-2 rounded-lg border border-blue-600 px-3.5 py-2 text-sm font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors whitespace-nowrap"
                   >
                     <Play className="h-4 w-4" aria-hidden="true" />
                     Scan Selected ({selectedIds.length})

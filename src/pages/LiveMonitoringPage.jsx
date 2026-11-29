@@ -14,9 +14,12 @@ export function LiveMonitoringPage({
   monitorStatus,
   reports,
   isSyncing,
+  fullScanProgress,
   onStartMonitoring,
   onStopMonitoring,
   onSyncNow,
+  onScanAllEmails,
+  onStopFullScan,
   onSelectReport,
   onNavigate,
 }) {
@@ -67,10 +70,30 @@ export function LiveMonitoringPage({
                   Pause Monitoring
                 </button>
               )}
+              {fullScanProgress ? (
+                <button
+                  type="button"
+                  onClick={onStopFullScan}
+                  className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Pause className="h-4 w-4" aria-hidden="true" />
+                  Stop Full Scan
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onScanAllEmails}
+                  disabled={isSyncing}
+                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <Activity className="h-4 w-4" aria-hidden="true" />
+                  Scan All Previous Mail
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onSyncNow}
-                disabled={isSyncing}
+                disabled={isSyncing || Boolean(fullScanProgress)}
                 className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 <RefreshCw className={`h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
@@ -112,7 +135,7 @@ export function LiveMonitoringPage({
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Processed / New Detected</p>
           <p className="mt-1.5 font-mono text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
-            {monitorStatus?.total_processed ?? 0}{' '}
+            {Math.max(monitorStatus?.total_processed ?? 0, reports.length).toLocaleString()}{' '}
             <span className="text-sm font-normal text-slate-500 dark:text-slate-400">
               / {monitorStatus?.new_emails_detected ?? 0} new
             </span>
