@@ -3,7 +3,7 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
-  Copy,
+  FileDown,
   FileSearch,
   Link2,
   Paperclip,
@@ -11,7 +11,8 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
-import { formatBytes, formatReportForClipboard, formatTimestamp, getRiskMeta } from '../utils/securityHelpers.js';
+import { formatBytes, formatTimestamp, getRiskMeta } from '../utils/securityHelpers.js';
+import { exportForensicReportPdf } from '../utils/pdfReportExporter.js';
 
 export function EmailInvestigationPage({
   report,
@@ -20,7 +21,7 @@ export function EmailInvestigationPage({
   onSelectReport,
   onNavigate,
 }) {
-  const [copied, setCopied] = useState(false);
+  const [exported, setExported] = useState(false);
 
   if (!report) {
     return (
@@ -67,13 +68,13 @@ export function EmailInvestigationPage({
 
   const meta = getRiskMeta(report.risk_score);
 
-  const handleCopyReport = async () => {
+  const handleExportPdf = () => {
     try {
-      await navigator.clipboard.writeText(formatReportForClipboard(report));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      exportForensicReportPdf(report, interfaceMode);
+      setExported(true);
+      setTimeout(() => setExported(false), 2500);
     } catch {
-      // Clipboard API unavailable
+      // PDF generation failed
     }
   };
 
@@ -117,11 +118,12 @@ export function EmailInvestigationPage({
 
           <button
             type="button"
-            onClick={handleCopyReport}
+            onClick={handleExportPdf}
+            aria-label="Export Forensic Report as PDF"
             className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
           >
-            {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-            {copied ? 'Copied to Clipboard' : 'Copy Forensic Report'}
+            {exported ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <FileDown className="h-3.5 w-3.5" />}
+            {exported ? 'PDF Exported' : 'Export Forensic Report'}
           </button>
         </div>
       </div>
