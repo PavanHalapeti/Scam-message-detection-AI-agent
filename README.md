@@ -137,3 +137,15 @@ ScamLens preserves backwards compatibility via `backend/agent/v2_legacy_adapter.
 2. Create a Pub/Sub topic (e.g. `projects/<PROJECT_ID>/topics/scamlens-gmail`) and grant `serviceAccount:gmail-api-push@system.gserviceaccount.com` the **Pub/Sub Publisher** role.
 3. Create a Push Subscription targeting `https://<YOUR_DOMAIN>/api/pubsub/notifications?token=<PUBSUB_VERIFICATION_TOKEN>`.
 4. Set `GMAIL_PUBSUB_TOPIC` and `PUBSUB_VERIFICATION_TOKEN` in your server environment. Until configured, live monitoring uses periodic `history.list` synchronization.
+## ⚠️ Disclaimer
+
+This project is built strictly for **educational and learning purposes only**. The developer has no commercial or business intent associated with this software.
+
+---
+
+## 👨‍💻 Developer
+
+- **Name:** Pavan Halapeti
+- **GitHub:** [@PavanHalapeti](https://github.com/PavanHalapeti)
+- **Institution:** Dr. Ambedkar Institute of Technology, Bengaluru
+- **Location:** Bengaluru, Karnataka, India
