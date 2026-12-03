@@ -30,9 +30,6 @@ export function OverviewPage({ analytics, monitorStatus, theme, onNavigate, onSe
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Security Operations Overview
           </h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Session-only telemetry from your active Python Security Agent. Zero permanent email storage.
-          </p>
         </div>
       </div>
 
@@ -91,9 +88,6 @@ export function OverviewPage({ analytics, monitorStatus, theme, onNavigate, onSe
       {total === 0 ? (
         <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-8 md:p-10">
           <div className="mx-auto max-w-2xl text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
-              <ShieldCheck className="h-6 w-6" aria-hidden="true" />
-            </div>
             <h2 className="mt-4 text-xl font-bold text-slate-900 dark:text-slate-100">
               No Emails Scanned in This Session Yet
             </h2>

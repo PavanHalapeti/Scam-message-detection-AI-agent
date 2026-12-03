@@ -747,7 +747,7 @@ export default function App() {
                 ScamLens
               </span>
               <span className="mt-0.5 block font-mono text-[11px] text-slate-500 dark:text-slate-400 leading-none">
-                Email Security
+                Your digital protector
               </span>
             </div>
           </button>
@@ -790,11 +790,6 @@ export default function App() {
             );
           })}
         </nav>
-
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-1">
-          <p className="font-medium text-slate-700 dark:text-slate-300">Intelligent Email Security.</p>
-          <p>Complete Privacy · RAM-Only</p>
-        </div>
       </aside>
 
       {/* Main Content Shell */}
